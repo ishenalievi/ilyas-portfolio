@@ -1,32 +1,17 @@
-// Keeps /brand (the brand booklet) private: only the site's owner, signed in to the
-// editor (/keystatic) with GitHub, can open it. Everyone else gets "page not found".
+// Keeps the private pages private: /brand (the brand booklet) and /universe (the visual
+// universe). Only the site's owner, signed in to the editor (/keystatic) with GitHub, can
+// open them. Everyone else gets "page not found".
+// The universe's data (/api/universe/…) checks the same sign-in itself, in lib/owner.ts.
 //
-// On your own computer with `npm run dev` the editor has no sign-in, so the page just opens.
+// On your own computer with `npm run dev` the editor has no sign-in, so the pages just open.
 
 import { NextResponse, type NextRequest } from "next/server";
+import { ACCESS, REFRESH, isOwner, localEditor } from "@/lib/owner";
 
-const OWNER = "ishenalievi"; // the GitHub account that owns the repo
-const ACCESS = "keystatic-gh-access-token"; // set by Keystatic when you sign in, lasts about 8 hours
-const REFRESH = "keystatic-gh-refresh-token"; // lets Keystatic renew the sign-in without asking again
-const RENEWING = "brand-renewing"; // stops a renew → come back → renew loop if cookies are blocked
+const RENEWING = "private-renewing"; // stops a renew → come back → renew loop if cookies are blocked
 
-const localEditor = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_KEYSTATIC_STORAGE !== "github";
-
-/** Shows the normal 404 page, as if /brand didn't exist. */
-const notFound = (req: NextRequest) => NextResponse.rewrite(new URL("/_brand-private", req.url));
-
-async function isOwner(token: string) {
-  try {
-    const res = await fetch("https://api.github.com/user", {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "ishenaliev-site" },
-    });
-    if (!res.ok) return false;
-    const user: { login?: unknown } = await res.json();
-    return typeof user.login === "string" && user.login.toLowerCase() === OWNER;
-  } catch {
-    return false;
-  }
-}
+/** Shows the normal 404 page, as if the page didn't exist. */
+const notFound = (req: NextRequest) => NextResponse.rewrite(new URL("/_private", req.url));
 
 export async function proxy(req: NextRequest) {
   if (localEditor) return NextResponse.next();
@@ -48,7 +33,8 @@ export async function proxy(req: NextRequest) {
     }).catch(() => null);
     if (renewed?.ok) {
       const back = NextResponse.redirect(req.nextUrl);
-      back.cookies.set(RENEWING, "1", { maxAge: 20, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/brand" });
+      const page = `/${req.nextUrl.pathname.split("/")[1]}`; // /brand or /universe
+      back.cookies.set(RENEWING, "1", { maxAge: 20, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: page });
       // after cookies.set, which rewrites the Set-Cookie headers it knows about
       for (const c of renewed.headers.getSetCookie()) back.headers.append("Set-Cookie", c);
       return back;
@@ -59,5 +45,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/brand", "/brand/:path*"],
+  matcher: ["/brand", "/brand/:path*", "/universe", "/universe/:path*"],
 };

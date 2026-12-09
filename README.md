@@ -31,6 +31,8 @@ Pushing (syncing) to `main` updates the live site in about a minute. To carry un
 
 All the branding (voice, colours, palettes, fonts, motifs, transitions, layout) lives in one place: **/keystatic → Brand booklet**. See it laid out at **/brand**: it only opens for you, signed in to /keystatic with GitHub. Everyone else gets “page not found”. Change anything there, then ask Claude to "sync the site with the booklet". `npm run brand:check` lists anything in the site that no longer matches.
 
+**/universe** is your private moodboard: a 3D space of things you like (pictures, clips, links, notes, colours, fonts), sorted into galaxies and tied together with threads. Same lock as /brand: only you, signed in to /keystatic. Drop files on it, paste links or notes, or pull in an Are.na channel; **Autosort** files everything, and shift-click two cards to tie a red string. It's stored in a private Vercel Blob store connected to the Vercel project (no key to copy anywhere); with `npm run dev` it saves to the `.universe/` folder on your computer instead, so testing never touches the real one.
+
 ## Where things are
 
 - Text, images, projects, experience: `content/` (edit through `/keystatic`)

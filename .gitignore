@@ -48,3 +48,6 @@ next-env.d.ts
 
 # design-taste-frontend checker output
 /.taste-skill/
+
+# the visual universe saved on this computer when the private store isn't connected (npm run dev)
+/.universe/

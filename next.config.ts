@@ -15,7 +15,8 @@ const csp = {
   "img-src": ["'self'", "data:", "blob:", "https://avatars.githubusercontent.com", ...toolbar("https://vercel.com")],
   "font-src": ["'self'", "data:", "https://fonts.gstatic.com", ...toolbar("https://assets.vercel.com")],
   "media-src": ["'self'"],
-  "connect-src": ["'self'", "https://api.github.com", ...toolbar("wss://ws-us3.pusher.com")],
+  // the private universe (/universe) uploads straight to its Vercel Blob store
+  "connect-src": ["'self'", "https://api.github.com", "https://vercel.com", "https://*.blob.vercel-storage.com", ...toolbar("wss://ws-us3.pusher.com")],
   "frame-src": preview ? ["https://vercel.live"] : ["'none'"],
   "frame-ancestors": ["'none'"],
   "base-uri": ["'self'"],

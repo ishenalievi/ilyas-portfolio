@@ -1,0 +1,697 @@
+"use client";
+
+// The visual universe: the owner's private 3D net of concepts, campaigns, typefaces,
+// designers and aesthetics. Everything around the 3D space lives here: loading and saving,
+// importing, autosort, search, filters and the picked card's sheet.
+
+import dynamic from "next/dynamic";
+import NextLink from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { Torn } from "@/components/collage";
+import {
+  CATEGORIES,
+  applyOps,
+  autosort,
+  categoryOf,
+  cleanItem,
+  cleanUniverse,
+  hostOf,
+  newId,
+  sortHints,
+  threads as findThreads,
+  type CategoryId,
+  type Item,
+  type Link,
+  type Op,
+  type Universe,
+} from "@/lib/universe/model";
+import { ApiError, fetchUniverse, fileUrl, pullArena, sendOps, storeFile, unfurl, type Storage } from "./api";
+import { clipboardFiles, coloursOf, makeItem, parseText, prepareFiles, shrinkForThumb, type Prepared } from "./imports";
+import { ImportSheet } from "./ImportSheet";
+import { Panel } from "./Panel";
+import type { Layout, ViewState } from "./Scene";
+
+const Scene = dynamic(() => import("./Scene"), { ssr: false });
+
+const LAYOUTS: { id: Layout; label: string }[] = [
+  { id: "galaxies", label: "Galaxies" },
+  { id: "web", label: "Web" },
+  { id: "colour", label: "Colour" },
+  { id: "time", label: "Timeline" },
+];
+
+const motionQuery = "(prefers-reduced-motion: reduce)";
+function useReducedMotion() {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = matchMedia(motionQuery);
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => matchMedia(motionQuery).matches,
+    () => false,
+  );
+}
+
+/** Runs jobs a few at a time. */
+async function inBatches<T, R>(list: T[], size: number, job: (x: T, i: number) => Promise<R>) {
+  const out: R[] = new Array(list.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(size, list.length) }, async () => {
+      while (next < list.length) {
+        const i = next++;
+        out[i] = await job(list[i], i);
+      }
+    }),
+  );
+  return out;
+}
+
+const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
+
+type Problem = "gone" | "storage" | "offline";
+
+export function UniverseApp() {
+  const [universe, setUniverse] = useState<Universe | null>(null);
+  const [storage, setStorage] = useState<Storage>("blob");
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [layout, setLayout] = useState<Layout>("galaxies");
+  const [hidden, setHidden] = useState<ReadonlySet<CategoryId>>(new Set());
+  const [colourThreads, setColourThreads] = useState(false);
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState(0);
+  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+  const [dropping, setDropping] = useState(false);
+  const [aim, setAim] = useState<{ n: number; to: "selected" | "all" }>({ n: 0, to: "all" });
+  const reduced = useReducedMotion();
+  const search = useRef<HTMLInputElement>(null);
+  const current = useRef<Universe | null>(null);
+  const tried = useRef(new Set<string>());
+
+  useEffect(() => {
+    current.current = universe;
+  }, [universe]);
+
+  const toast = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t.slice(-2), { id, text }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5200);
+  }, []);
+
+  const fail = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) setProblem("gone");
+      else if (e instanceof ApiError && e.status === 503) setProblem("storage");
+      else toast(e instanceof Error ? `That didn't work: ${e.message}` : "That didn't work.");
+    },
+    [toast],
+  );
+
+  const load = useCallback(() => {
+    fetchUniverse()
+      .then(({ universe, storage }) => {
+        setUniverse(universe);
+        setStorage(storage);
+        setProblem(null);
+        // how the owner last had it arranged
+        const saved = localStorage.getItem("uv-layout") as Layout | null;
+        if (saved && LAYOUTS.some((l) => l.id === saved) && !current.current) setLayout(saved);
+        if (!current.current) setColourThreads(localStorage.getItem("uv-colour-threads") === "1");
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) setProblem("gone");
+        else if (e instanceof ApiError && e.status === 503) setProblem("storage");
+        else setProblem("offline");
+      });
+  }, []);
+
+  useEffect(load, [load]);
+
+  const arrange = (l: Layout) => {
+    setLayout(l);
+    localStorage.setItem("uv-layout", l);
+  };
+  const showColourThreads = (on: boolean) => {
+    setColourThreads(on);
+    localStorage.setItem("uv-colour-threads", on ? "1" : "0");
+  };
+
+  /** Shows the change straight away, saves it, then shows whatever the store ended up with. */
+  const change = useCallback(
+    async (ops: Op[]) => {
+      const before = current.current;
+      if (before) setUniverse(applyOps(before, ops).universe);
+      try {
+        const { universe } = await sendOps(ops);
+        setUniverse(universe);
+        return true;
+      } catch (e) {
+        fail(e);
+        load();
+        return false;
+      }
+    },
+    [fail, load],
+  );
+
+  const items = useMemo(() => new Map((universe?.items ?? []).map((i) => [i.id, i])), [universe]);
+  const threads = useMemo(() => (universe ? findThreads(universe, { colour: colourThreads }) : []), [universe, colourThreads]);
+  const hints = useMemo(() => sortHints(universe?.items ?? []), [universe]);
+  const counts = useMemo(() => {
+    const m = new Map<CategoryId, number>();
+    for (const i of universe?.items ?? []) m.set(i.category, (m.get(i.category) ?? 0) + 1);
+    return m;
+  }, [universe]);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || !universe) return null;
+    const words = q.split(/\s+/);
+    return universe.items.filter((i) => {
+      const hay = `${i.title} ${i.tags.map((t) => `#${t}`).join(" ")} ${i.note} ${categoryOf(i.category).label} ${hostOf(i.url)} ${i.colour ?? ""}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [query, universe]);
+  const matches = useMemo(() => (results ? new Set(results.map((r) => r.id)) : null), [results]);
+
+  const view: ViewState = useMemo(() => ({ hidden, selected, matches, linking: !!linkFrom }), [hidden, selected, matches, linkFrom]);
+
+  // ---------- picking and tying ----------
+
+  const tie = useCallback(
+    (a: string, b: string) => {
+      if (a === b) return;
+      change([{ op: "link", link: { id: newId(), a, b } }]).then((ok) => ok && toast("Tied with red string."));
+    },
+    [change, toast],
+  );
+
+  const pick = useCallback(
+    (id: string | null, shift = false) => {
+      if (linkFrom && id && id !== linkFrom) {
+        tie(linkFrom, id);
+        setLinkFrom(null);
+        return;
+      }
+      if (shift && selected && id && id !== selected) {
+        tie(selected, id);
+        return;
+      }
+      setLinkFrom(null);
+      setSelected(id);
+      if (id) setAim((a) => ({ n: a.n + 1, to: "selected" }));
+    },
+    [linkFrom, selected, tie],
+  );
+
+  // ---------- importing ----------
+
+  /** Uploads what was prepared, then adds it all in one save. */
+  const addPrepared = useCallback(
+    async (prepared: Prepared[], links: Link[] = []) => {
+      const total = prepared.reduce((n, p) => n + p.uploads.length, 0);
+      let done = 0;
+      const ok = await inBatches(prepared, 3, async (p) => {
+        try {
+          for (const u of p.uploads) {
+            await storeFile(storage, u.pathname, u.blob, u.type);
+            setBusy(`Uploading ${++done} of ${total}`);
+          }
+          return p.item;
+        } catch (e) {
+          toast(`${p.item.title}: ${e instanceof Error ? e.message : "upload failed"}`);
+          return null;
+        }
+      });
+      const added = ok.filter((i): i is Item => !!i);
+      if (!added.length) return;
+      if (await change([{ op: "add", items: added, links }])) {
+        const by = new Map<string, number>();
+        for (const i of added) by.set(categoryOf(i.category).label, (by.get(categoryOf(i.category).label) ?? 0) + 1);
+        toast(`Added ${added.length}. Sorted into ${[...by].map(([k, v]) => `${k} ${v}`).join(", ")}.`);
+      }
+    },
+    [change, storage, toast],
+  );
+
+  const mergeBackup = useCallback(
+    async (data: unknown) => {
+      const backup = cleanUniverse(data);
+      const have = new Set(current.current?.items.map((i) => i.id));
+      const fresh = backup.items.filter((i) => !have.has(i.id));
+      if (!fresh.length && !backup.links.length) return toast("Nothing new in that backup.");
+      if (await change([{ op: "add", items: fresh, links: backup.links }])) toast(`Merged ${fresh.length} things from the backup.`);
+    },
+    [change, toast],
+  );
+
+  const importFiles = useCallback(
+    async (files: File[]) => {
+      if (!files.length || busy) return;
+      setImportOpen(false);
+      setBusy(`Reading 0 of ${files.length}`);
+      try {
+        const res = await prepareFiles(files, hints, (d, t) => setBusy(`Reading ${d} of ${t}`));
+        if (res.prepared.length) await addPrepared(res.prepared);
+        if (res.backup) await mergeBackup(res.backup);
+        if (res.skipped.length) toast(`Skipped ${res.skipped.slice(0, 4).join(", ")}${res.skipped.length > 4 ? ` and ${res.skipped.length - 4} more` : ""}.`);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [addPrepared, busy, hints, mergeBackup, toast],
+  );
+
+  const importText = useCallback(
+    async (text: string) => {
+      if (!text.trim() || busy) return;
+      setImportOpen(false);
+      const p = parseText(text);
+      const made: Item[] = [];
+      const links: Link[] = [];
+      setBusy("Reading the links");
+      try {
+        const unfurled = await inBatches(p.links, 3, async (l, i) => {
+          setBusy(`Reading link ${i + 1} of ${p.links.length}`);
+          return { line: l, u: await unfurl(l.url).catch(() => null) };
+        });
+        for (const { line, u } of unfurled) {
+          if (!u) continue;
+          made.push(
+            makeItem(
+              {
+                kind: u.kind,
+                title: u.title || hostOf(u.url) || "A link",
+                url: u.url,
+                note: [line.note, u.note].filter(Boolean).join("\n\n"),
+                file: u.file,
+                thumb: u.thumb,
+                mime: u.mime,
+                source: "link",
+              },
+              hints,
+            ),
+          );
+          if (u.failed) toast(`${hostOf(u.url)} wouldn't share a preview, so it's a bare link.`);
+        }
+        for (const palette of p.palettes) {
+          const chips = palette.map((hex) => makeItem({ kind: "colour", title: hex, colour: hex, palette, source: "paste" }, hints));
+          made.push(...chips);
+          for (let i = 1; i < chips.length; i++) links.push({ id: newId(), a: chips[i - 1].id, b: chips[i].id });
+        }
+        for (const slug of p.arena) {
+          setBusy(`Pulling in ${slug} from Are.na`);
+          try {
+            const { drafts } = await pullArena(slug);
+            for (const d of drafts) {
+              const clean = cleanItem({ id: newId(), category: "misc", ...d });
+              if (clean) made.push(makeItem({ ...clean, category: undefined }, hints));
+            }
+          } catch (e) {
+            toast(`Are.na: ${e instanceof Error ? e.message : "couldn't reach it"}`);
+          }
+        }
+        if (p.note) made.push(makeItem({ kind: "note", title: p.note.title, note: p.note.note, source: "paste" }, hints));
+        if (made.length) await addPrepared(made.map((item) => ({ item, uploads: [] })), links);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [addPrepared, busy, hints, toast],
+  );
+
+  const importArena = useCallback((channel: string) => importText(`arena:${channel.trim().replace(/\/+$/, "").split("/").pop()}`), [importText]);
+
+  const exportBackup = useCallback(() => {
+    if (!universe) return;
+    const blob = new Blob([JSON.stringify(universe, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `universe-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, [universe]);
+
+  const autosortAll = useCallback(async () => {
+    if (!universe) return;
+    const ops: Op[] = [];
+    let kept = 0;
+    for (const i of universe.items) {
+      if (i.sorted === "manual") {
+        kept++;
+        continue;
+      }
+      const c = autosort(i, hints);
+      if (c !== i.category) ops.push({ op: "update", id: i.id, patch: { category: c } });
+    }
+    if (!ops.length) return toast(`Already sorted.${kept ? ` Your ${kept} picks stay where you put them.` : ""}`);
+    // a save takes at most 50 changes
+    for (let i = 0; i < ops.length; i += 50) await change(ops.slice(i, i + 50));
+    toast(`Moved ${ops.length}.${kept ? ` Left your ${kept} picks alone.` : ""}`);
+  }, [change, hints, toast, universe]);
+
+  // ---------- filling in colours and small thumbs for things that arrived without ----------
+
+  useEffect(() => {
+    if (!universe || busy) return;
+    const todo = universe.items.filter((i) => i.thumb && (!i.colour || !i.ratio) && !tried.current.has(i.id)).slice(0, 12);
+    if (!todo.length) return;
+    todo.forEach((i) => tried.current.add(i.id));
+    let live = true;
+    (async () => {
+      const ops = await inBatches(todo, 3, async (i): Promise<Op | null> => {
+        try {
+          const img = new Image();
+          img.src = fileUrl(i.thumb!);
+          await img.decode();
+          const patch: Partial<Item> = { ratio: img.naturalWidth / Math.max(1, img.naturalHeight) };
+          if (!i.colour) Object.assign(patch, coloursOf(img));
+          // big previews from other sites get a small copy for the 3D space
+          if (img.naturalWidth > 900 || img.naturalHeight > 900) {
+            const small = await shrinkForThumb(img);
+            patch.thumb = await storeFile(storage, `universe/files/${i.id}-thumb${newId().slice(0, 4)}.${small.type === "image/webp" ? "webp" : "jpg"}`, small.blob, small.type);
+          }
+          return { op: "update", id: i.id, patch };
+        } catch {
+          return null;
+        }
+      });
+      const real = ops.filter((o): o is Op => !!o);
+      if (live && real.length) {
+        try {
+          const { universe } = await sendOps(real);
+          setUniverse(universe);
+        } catch {}
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [universe, busy, storage]);
+
+  // ---------- drop, paste and keys anywhere on the page ----------
+
+  useEffect(() => {
+    const carries = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].some((t) => t === "Files" || t === "text/uri-list" || t === "text/plain");
+    const over = (e: DragEvent) => {
+      if (!carries(e)) return;
+      e.preventDefault();
+      setDropping(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) setDropping(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!carries(e)) return;
+      e.preventDefault();
+      setDropping(false);
+      const files = clipboardFiles(e.dataTransfer);
+      if (files.length) importFiles(files);
+      else {
+        const text = e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain");
+        if (text) importText(text.split("\n").filter((l) => !l.startsWith("#") || /^#[0-9a-f]{3,6}\b/i.test(l)).join("\n"));
+      }
+    };
+    const paste = (e: ClipboardEvent) => {
+      if (isTyping(e.target) || importOpen) return;
+      const files = clipboardFiles(e.clipboardData);
+      if (files.length) {
+        e.preventDefault();
+        importFiles(files);
+        return;
+      }
+      const text = e.clipboardData?.getData("text/plain");
+      if (text?.trim()) {
+        e.preventDefault();
+        importText(text);
+      }
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (importOpen) setImportOpen(false);
+        else if (linkFrom) setLinkFrom(null);
+        else if (query) setQuery("");
+        else setSelected(null);
+        return;
+      }
+      if (isTyping(e.target)) return;
+      if (e.key === "/" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
+        e.preventDefault();
+        search.current?.focus();
+      }
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    window.addEventListener("paste", paste);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+      window.removeEventListener("paste", paste);
+      window.removeEventListener("keydown", key);
+    };
+  }, [importFiles, importText, importOpen, linkFrom, query]);
+
+  // ---------- what's on screen ----------
+
+  if (problem && problem !== "offline" && !universe) return <Trouble problem={problem} />;
+
+  const picked = selected ? items.get(selected) : undefined;
+  const total = universe?.items.length ?? 0;
+
+  return (
+    <div className="uv" data-linking={linkFrom ? "" : undefined}>
+      {universe && (
+        <Scene universe={universe} threads={threads} layout={layout} view={view} reduced={reduced} aim={aim} onPick={(id, shift) => pick(id, shift)} />
+      )}
+
+      <header className="uv-top">
+        <div className="uv-brand">
+          <p className="eyebrow">Private · for your eyes only</p>
+          <h1 className="ransom uv-ransom" aria-label="Universe">
+            <Torn as="span" className="r1" seed="uv-r1" amp={5}>
+              UNIVERSE
+            </Torn>
+            <Torn as="span" className="r2 paper-2" seed="uv-r2" amp={4}>
+              of borrowed taste
+            </Torn>
+          </h1>
+          <p className="uv-count">
+            {total} {total === 1 ? "thing" : "things"} · {threads.length} {threads.length === 1 ? "thread" : "threads"}
+          </p>
+        </div>
+
+        <div className="uv-search" role="search">
+          <input
+            ref={search}
+            type="search"
+            value={query}
+            placeholder="Find anything  /"
+            aria-label="Find a card"
+            aria-controls="uv-results"
+            aria-activedescendant={results?.[cursor] ? `uv-r-${results[cursor].id}` : undefined}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setCursor(0);
+            }}
+            onKeyDown={(e) => {
+              if (!results?.length) return;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                setCursor((c) => (c + (e.key === "ArrowDown" ? 1 : -1) + Math.min(results.length, 8)) % Math.min(results.length, 8));
+              } else if (e.key === "Enter") {
+                const r = results[cursor];
+                if (r) {
+                  pick(r.id);
+                  setQuery("");
+                  search.current?.blur();
+                }
+              }
+            }}
+          />
+          {results && (
+            <ul id="uv-results" className="uv-results paper" role="listbox" aria-label="Matches">
+              {results.length ? (
+                results.slice(0, 8).map((r, i) => (
+                  <li key={r.id} id={`uv-r-${r.id}`} role="option" aria-selected={i === cursor}>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        pick(r.id);
+                        setQuery("");
+                      }}
+                    >
+                      <span className="uv-dot" style={{ background: categoryOf(r.category).colour }} />
+                      {r.title}
+                      <span className="uv-results-kind">{r.kind}</span>
+                    </button>
+                  </li>
+                ))
+              ) : (
+                <li className="uv-quiet uv-results-none">Nothing. Maybe you only thought about saving it.</li>
+              )}
+            </ul>
+          )}
+        </div>
+
+        <div className="uv-tools">
+          <button type="button" className="btn" onClick={() => setImportOpen((o) => !o)} aria-expanded={importOpen}>
+            + Add stuff
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={autosortAll} disabled={!total || !!busy}>
+            Autosort
+          </button>
+          <NextLink className="uv-back" href="/">
+            Back to the site
+          </NextLink>
+        </div>
+      </header>
+
+      <nav className="uv-filters" aria-label="Galaxies">
+        {CATEGORIES.map((c) => {
+          const n = counts.get(c.id) ?? 0;
+          const off = hidden.has(c.id);
+          return (
+            <button
+              key={c.id}
+              type="button"
+              className="uv-filter"
+              data-c={c.id}
+              aria-pressed={!off}
+              style={{ "--c": c.colour } as CSSProperties}
+              onClick={(e) => {
+                setHidden((h) => {
+                  // alt/option-click: show only this one
+                  if (e.altKey) return new Set(CATEGORIES.map((x) => x.id).filter((x) => x !== c.id));
+                  const next = new Set(h);
+                  if (off) next.delete(c.id);
+                  else next.add(c.id);
+                  return next;
+                });
+              }}
+            >
+              <span>{c.label}</span>
+              <span className="uv-filter-n">{n}</span>
+            </button>
+          );
+        })}
+        <label className="uv-toggle">
+          <input type="checkbox" checked={colourThreads} onChange={(e) => showColourThreads(e.target.checked)} />
+          <span>Colour threads</span>
+        </label>
+      </nav>
+
+      <div className="uv-bottom">
+        <div className="uv-layouts" role="radiogroup" aria-label="Arrange by">
+          {LAYOUTS.map((l) => (
+            <button key={l.id} type="button" role="radio" aria-checked={layout === l.id} onClick={() => arrange(l.id)}>
+              {l.label}
+            </button>
+          ))}
+          <button type="button" className="uv-fit" onClick={() => setAim((a) => ({ n: a.n + 1, to: "all" }))}>
+            Show all
+          </button>
+        </div>
+        <p className="uv-hint">{linkFrom ? "Pick another card to tie the red string. Esc to chicken out." : "Drag to orbit · scroll to zoom · shift-click a second card to tie them"}</p>
+      </div>
+
+      {universe && total === 0 && !busy && (
+        <div className="uv-empty">
+          <Torn className="uv-empty-card paper" seed="uv-empty" amp={7}>
+            <h2>Nothing up here yet.</h2>
+            <p>Drop pictures, clips, fonts or Obsidian notes anywhere. Paste a link or a few hex codes. It sorts itself, which is more than the downloads folder ever did.</p>
+            <button type="button" className="btn" onClick={() => setImportOpen(true)}>
+              + Add stuff
+            </button>
+          </Torn>
+        </div>
+      )}
+
+      {!universe && !problem && <p className="uv-loading">Unpacking the universe…</p>}
+      {problem === "offline" && !universe && (
+        <div className="uv-empty">
+          <Torn className="uv-empty-card paper" seed="uv-offline" amp={7}>
+            <h2>Couldn&apos;t reach the store.</h2>
+            <p>The internet, probably. Try again in a second.</p>
+            <button type="button" className="btn" onClick={load}>
+              Try again
+            </button>
+          </Torn>
+        </div>
+      )}
+
+      {picked && universe && (
+        <Panel
+          item={picked}
+          items={items}
+          threads={threads}
+          hints={hints}
+          linking={linkFrom === picked.id}
+          reduced={reduced}
+          onChange={(patch) => change([{ op: "update", id: picked.id, patch }])}
+          onPick={(id) => pick(id)}
+          onClose={() => setSelected(null)}
+          onTie={() => setLinkFrom((f) => (f ? null : picked.id))}
+          onCut={(linkId) => change([{ op: "unlink", id: linkId }])}
+          onDelete={() => {
+            setSelected(null);
+            change([{ op: "remove", ids: [picked.id] }]).then((ok) => ok && toast(`Deleted “${picked.title}”.`));
+          }}
+        />
+      )}
+
+      {importOpen && <ImportSheet busy={busy} onClose={() => setImportOpen(false)} onFiles={importFiles} onText={importText} onArena={importArena} onExport={exportBackup} />}
+
+      {dropping && (
+        <div className="uv-drop" aria-hidden="true">
+          <p className="uv-drop-big">DROP IT.</p>
+          <p className="uv-drop-small">It&apos;s yours now. Legally questionable, aesthetically correct.</p>
+        </div>
+      )}
+
+      <div className="uv-toasts" role="status" aria-live="polite">
+        {busy && <p className="uv-toast uv-busy">{busy}</p>}
+        {toasts.map((t) => (
+          <p key={t.id} className="uv-toast">
+            {t.text}
+          </p>
+        ))}
+      </div>
+      {storage === "local" && <p className="uv-local">Test copy: saves to this computer only (.universe folder). The real one lives on the live site.</p>}
+    </div>
+  );
+}
+
+function Trouble({ problem }: { problem: Problem }) {
+  return (
+    <div className="uv">
+      <div className="uv-empty">
+        <Torn className="uv-empty-card paper" seed="uv-trouble" amp={7}>
+          {problem === "gone" ? (
+            <>
+              <h2>Your sign-in ran out.</h2>
+              <p>Happens every 8 hours. Reloading renews it; if not, sign in at /keystatic first.</p>
+              <button type="button" className="btn" onClick={() => location.reload()}>
+                Reload
+              </button>
+            </>
+          ) : (
+            <>
+              <h2>The private store isn&apos;t set up yet.</h2>
+              <p>The universe saves to a private Vercel Blob store, and this site isn&apos;t connected to one. Vercel → the project → Storage → Create → Blob, set to private, then connect it to the project.</p>
+            </>
+          )}
+        </Torn>
+      </div>
+    </div>
+  );
+}
