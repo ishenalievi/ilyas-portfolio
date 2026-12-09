@@ -576,6 +576,8 @@ function createScene(el: HTMLElement, fonts: Fonts, reduced: boolean, cb: Callba
   return {
     setData(u: Universe, threads: Thread[]) {
       const spawn = firstData ? undefined : controls().target.clone();
+      // the first cards in an empty universe get framed, like a fresh page load
+      const wasEmpty = nodes.size === 0;
       const ids = new Set(u.items.map((i) => i.id));
       for (const [id, n] of nodes) {
         if (ids.has(id)) continue;
@@ -627,7 +629,7 @@ function createScene(el: HTMLElement, fonts: Fonts, reduced: boolean, cb: Callba
         graph.graphData({ nodes: [...nodes.values()], links: [...links.values()] });
         applyLayout();
       }
-      if (firstData) {
+      if (firstData || (wasEmpty && nodes.size)) {
         firstData = false;
         fitOnStop = true;
         fitSoon(900);

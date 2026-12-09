@@ -12,7 +12,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { BlobPreconditionFailedError, del, get, put } from "@vercel/blob";
+import { BlobNotFoundError, BlobPreconditionFailedError, del, get, head, put } from "@vercel/blob";
 import { applyOps, cleanUniverse, emptyUniverse, isFilePath, type Op, type Universe } from "./model";
 
 export type Storage = "blob" | "local" | "none";
@@ -31,11 +31,25 @@ export const ALLOWED_TYPES = [
   "font/ttf", "font/otf", "font/woff", "font/woff2",
 ];
 
-async function readIndex(): Promise<{ universe: Universe; etag?: string }> {
-  if (storage === "blob") {
+async function readIndex(forSaving = false): Promise<{ universe: Universe; etag?: string }> {
+  if (storage === "blob" && !forSaving) {
     const res = await get(INDEX, { access: "private", useCache: false });
     if (!res || res.statusCode !== 200 || !res.stream) return { universe: emptyUniverse() };
-    return { universe: cleanUniverse(await new Response(res.stream).json()), etag: res.blob.etag };
+    return { universe: cleanUniverse(await new Response(res.stream).json()) };
+  }
+  if (storage === "blob") {
+    // The version tag comes from the store's own records, asked first. The download's own tag
+    // can't be trusted for "only save if nobody else did": once the list grows, the file comes
+    // back compressed with a different tag, and every save would be refused.
+    // (Asking first is safe: if someone saves in between, our save is refused and tried again.)
+    const meta = await head(INDEX).catch((e) => {
+      if (e instanceof BlobNotFoundError) return null;
+      throw e;
+    });
+    if (!meta) return { universe: emptyUniverse() };
+    const res = await get(INDEX, { access: "private", useCache: false });
+    if (!res || res.statusCode !== 200 || !res.stream) return { universe: emptyUniverse(), etag: meta.etag };
+    return { universe: cleanUniverse(await new Response(res.stream).json()), etag: meta.etag };
   }
   try {
     return { universe: cleanUniverse(JSON.parse(await readFile(local(INDEX), "utf8"))) };
@@ -69,7 +83,7 @@ export async function loadUniverse() {
 /** Applies changes on top of whatever is saved right now, then removes files nothing uses any more. */
 export async function changeUniverse(ops: Op[]) {
   for (let attempt = 0; ; attempt++) {
-    const { universe, etag } = await readIndex();
+    const { universe, etag } = await readIndex(true);
     const next = applyOps(universe, ops);
     try {
       await writeIndex(next.universe, etag);

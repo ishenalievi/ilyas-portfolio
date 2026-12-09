@@ -25,7 +25,9 @@ export async function POST(req: NextRequest) {
   if (!ops.length) return Response.json({ error: "Nothing to change" }, { status: 400, headers: noStore });
   try {
     return Response.json({ universe: await changeUniverse(ops), storage }, { headers: noStore });
-  } catch {
+  } catch (e) {
+    // shows up in Vercel's logs; nothing secret in the store's error messages
+    console.error("universe: save failed", e instanceof Error ? `${e.name}: ${e.message}` : e);
     return Response.json({ error: "Couldn't save" }, { status: 502, headers: noStore });
   }
 }
