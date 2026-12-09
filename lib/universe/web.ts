@@ -106,7 +106,8 @@ const decode = (s: string) =>
 
 /** The title, description, site name and preview picture a page declares about itself. */
 export function readMeta(html: string, base: URL) {
-  const head = html.slice(0, 400_000);
+  // big pages (a YouTube channel) declare these a megabyte or more in, so read all of what came
+  const head = html;
   const tags = [...head.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
   const attr = (tag: string, name: string) => tag.match(new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
   const meta = (...keys: string[]) => {
@@ -132,6 +133,7 @@ export function readMeta(html: string, base: URL) {
     title: title.slice(0, 300),
     description: meta("og:description", "description", "twitter:description").slice(0, 1000),
     site: meta("og:site_name").slice(0, 80),
+    canonical: meta("og:url").slice(0, 2000),
     image: imageUrl,
   };
 }

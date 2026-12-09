@@ -2,6 +2,7 @@
 
 import { uploadPresigned } from "@vercel/blob/client";
 import type { Op, Universe } from "@/lib/universe/model";
+import type { Social } from "@/lib/universe/platforms";
 
 export type Storage = "blob" | "local" | "none";
 
@@ -50,7 +51,7 @@ export async function storeFile(storage: Storage, pathname: string, body: Blob, 
 }
 
 export type Unfurled = {
-  kind: "link" | "image" | "video";
+  kind: "link" | "image" | "video" | "account";
   title: string;
   url: string;
   note?: string;
@@ -58,6 +59,7 @@ export type Unfurled = {
   file?: string;
   thumb?: string;
   mime?: string;
+  social?: Social;
   failed?: string;
 };
 export const unfurl = (url: string) => post("/api/universe/unfurl", { url }).then(answer<Unfurled>);

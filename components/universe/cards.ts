@@ -1,10 +1,12 @@
 // Draws each thing in the universe as a scrap of the collage: torn paper with a hard
 // shadow, pinned with crooked tape. Pictures become clippings, notes become scraps with
-// a highlighter swipe, fonts become specimens, colours become paint chips.
+// a highlighter swipe, fonts become specimens, colours become paint chips, and someone's
+// account becomes a name card with their profile picture cut out round.
 // The drawings are painted onto the 3D cards (sprites) as pictures.
 
 import { rng } from "@/lib/torn";
 import { categoryOf, hostOf, type Item } from "@/lib/universe/model";
+import { PLATFORMS, atHandle } from "@/lib/universe/platforms";
 
 const C = {
   paper: "#fbfaf6",
@@ -133,6 +135,12 @@ function stamp(ctx: CanvasRenderingContext2D, fonts: Fonts, text: string, x: num
   const w = ctx.measureText(text).width + 18;
   ctx.fillStyle = bg;
   ctx.fillRect(0, -14, w, 26);
+  // light stamps on light paper get an ink edge
+  if (bg === C.paper2 || bg === C.paper || bg === "#f1ecdf") {
+    ctx.strokeStyle = C.ink;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, -13, w - 2, 24);
+  }
   ctx.fillStyle = fg;
   ctx.textBaseline = "middle";
   ctx.fillText(text, 9, 0);
@@ -146,11 +154,66 @@ export function drawCard(item: Item, fonts: Fonts, picture?: CanvasImageSource &
   const r = rng(item.id);
   const seed = item.id;
   const cat = categoryOf(item.category);
-  const host = hostOf(item.url).toUpperCase();
+  const platform = item.social ? PLATFORMS[item.social.platform] : null;
+  const host = platform ? platform.name.toUpperCase() : hostOf(item.url).toUpperCase();
   const size = (h: number) => {
     canvas.width = W + PAD * 2 + SHADOW.x;
     canvas.height = h + PAD * 2 + SHADOW.y;
   };
+
+  // someone's account: a name card, profile picture cut out round
+  if (item.kind === "account") {
+    const p = platform ?? { name: "Account", colour: cat.colour, ink: C.ivory };
+    const handle = item.social ? atHandle(item.social) : "";
+    const R = 92;
+    ctx.font = `italic 36px ${fonts.serif}`;
+    const nameLines = wrap(ctx, item.title, W - 60, 2);
+    const h = 44 + R * 2 + 44 + nameLines.length * 42 + (handle && handle !== item.title ? 30 : 0) + 30;
+    size(h);
+    sheet(ctx, h, C.paper, seed);
+    const cx = PAD + W / 2;
+    const cy = PAD + 44 + R;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R + 7, 0, Math.PI * 2);
+    ctx.fillStyle = p.colour === "#f1ecdf" ? C.ink : p.colour;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+    if (picture) cover(ctx, picture, picture.width, picture.height, cx - R, cy - R, R * 2, R * 2);
+    else {
+      ctx.fillStyle = p.colour === "#f1ecdf" ? C.paper2 : p.colour;
+      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      ctx.fillStyle = p.colour === "#f1ecdf" ? C.ink : p.ink;
+      ctx.font = `110px ${fonts.display}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText((item.title.replace(/^@/, "")[0] ?? "?").toUpperCase(), cx, cy + 8);
+    }
+    ctx.restore();
+    ctx.save();
+    tornPath(ctx, PAD, PAD, W, h, 7, seed);
+    ctx.clip();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = C.ink;
+    ctx.font = `italic 36px ${fonts.serif}`;
+    let y = cy + R + 56;
+    for (const line of nameLines) {
+      ctx.fillText(line, cx, y);
+      y += 42;
+    }
+    if (handle && handle !== item.title) {
+      ctx.font = `700 17px ${fonts.mono}`;
+      ctx.fillStyle = C.inkSoft;
+      ctx.fillText(wrap(ctx, handle, W - 60, 1)[0] ?? "", cx, y - 6);
+    }
+    ctx.restore();
+    stamp(ctx, fonts, p.name.toUpperCase(), PAD + 18, PAD + 28, p.colour, p.ink);
+    tape(ctx, PAD + W - 80, PAD + 6, 120, 0.4 + r() * 0.2, seed);
+    return canvas;
+  }
 
   // clippings: pictures, clips and links with a preview
   if (picture && item.kind !== "font" && item.kind !== "colour" && item.kind !== "note") {
@@ -170,10 +233,12 @@ export function drawCard(item: Item, fonts: Fonts, picture?: CanvasImageSource &
       ctx.font = `700 15px ${fonts.mono}`;
       ctx.fillStyle = C.ink;
       ctx.textBaseline = "middle";
-      ctx.fillText(wrap(ctx, host || "LINK", innerW, 1)[0] ?? "", PAD + border, PAD + border + innerH + label / 2 + 2);
+      const by = item.social?.handle ? `${atHandle(item.social)} · ` : "";
+      ctx.fillText(wrap(ctx, `${by}${host || "LINK"}`, innerW, 1)[0] ?? "", PAD + border, PAD + border + innerH + label / 2 + 2);
     }
     ctx.restore();
     if (item.kind === "video") stamp(ctx, fonts, "CLIP", PAD + 24, PAD + 40, C.a1, C.ivory);
+    if (platform) stamp(ctx, fonts, platform.video ? `▶ ${platform.name.toUpperCase()}` : platform.name.toUpperCase(), PAD + 24, PAD + 40, platform.colour, platform.ink);
     if (item.mime === "image/gif") stamp(ctx, fonts, "GIF", PAD + 24, PAD + 40, C.a1, C.ivory);
     tape(ctx, PAD + W / 2 + (r() - 0.5) * 80, PAD + 4, 120 + r() * 50, (r() - 0.5) * 0.22, seed);
     return canvas;
@@ -259,7 +324,8 @@ export function drawCard(item: Item, fonts: Fonts, picture?: CanvasImageSource &
       }
     }
     ctx.restore();
-    stamp(ctx, fonts, dark ? host || "LINK" : "NOTE", PAD + 22, PAD + 26, dark ? C.paper : cat.colour, dark ? C.ink : C.ivory);
+    if (platform) stamp(ctx, fonts, host, PAD + 22, PAD + 26, platform.colour, platform.ink);
+    else stamp(ctx, fonts, dark ? host || "LINK" : "NOTE", PAD + 22, PAD + 26, dark ? C.paper : cat.colour, dark ? C.ink : C.ivory);
     tape(ctx, PAD + W - 70, PAD + 8, 110, 0.35 + r() * 0.2, seed);
     return canvas;
   }

@@ -2,6 +2,8 @@
 // how things sort themselves into galaxies, and which threads tie them together.
 // Shared by the page (in the browser) and the private store (on the server).
 
+import { PLATFORMS, atHandle, isHandle, isPlatform, type Social } from "./platforms";
+
 export const CATEGORIES = [
   { id: "concept", label: "Concepts", colour: "#1b6b73" },
   { id: "campaign", label: "Campaigns", colour: "#9b1d30" },
@@ -15,7 +17,7 @@ export const CATEGORIES = [
 export type CategoryId = (typeof CATEGORIES)[number]["id"];
 export const categoryOf = (id: string) => CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[CATEGORIES.length - 1];
 
-export const KINDS = ["image", "video", "link", "note", "font", "colour"] as const;
+export const KINDS = ["image", "video", "link", "note", "font", "colour", "account"] as const;
 export type Kind = (typeof KINDS)[number];
 
 export type Item = {
@@ -39,6 +41,8 @@ export type Item = {
   /** width / height of the thumb */
   ratio?: number;
   source?: string;
+  /** a social account (kind "account"), or a post on one (kind "link") */
+  social?: Social;
   added: string;
 };
 
@@ -96,6 +100,11 @@ export function cleanItem(x: unknown): Item | null {
   const tags = Array.isArray(o.tags) ? [...new Set(o.tags.map((t) => cleanTag(str(t, 60))).filter(Boolean))].slice(0, 30) : [];
   const palette = Array.isArray(o.palette) ? o.palette.filter((c): c is string => typeof c === "string" && HEX.test(c)).slice(0, 6) : undefined;
   const ratio = typeof o.ratio === "number" && o.ratio > 0.05 && o.ratio < 20 ? o.ratio : undefined;
+  const so = o.social && typeof o.social === "object" ? (o.social as Record<string, unknown>) : null;
+  const social: Social | undefined =
+    so && isPlatform(so.platform) && isHandle(so.handle) && (so.handle || so.post === true)
+      ? { platform: so.platform, handle: so.handle, ...(so.post === true ? { post: true } : {}) }
+      : undefined;
   return {
     id,
     kind,
@@ -112,6 +121,7 @@ export function cleanItem(x: unknown): Item | null {
     palette: palette?.length ? palette.map((c) => c.toLowerCase()) : undefined,
     ratio,
     source: str(o.source, 40) || undefined,
+    social: kind === "account" && social?.post ? undefined : social,
     added: typeof o.added === "string" && !Number.isNaN(Date.parse(o.added)) ? new Date(o.added).toISOString() : new Date().toISOString(),
   };
 }
@@ -152,7 +162,7 @@ export function cleanOp(x: unknown): Op | null {
       const patch: Record<string, unknown> = {};
       for (const k of Object.keys(sent)) if (k !== "id" && k !== "added" && k in probe) patch[k] = probe[k as keyof Item];
       // a field sent as null or "" means "clear it"
-      for (const k of ["url", "file", "thumb", "colour", "palette", "ratio"] as const) if (k in sent && (sent[k] === null || sent[k] === "")) patch[k] = undefined;
+      for (const k of ["url", "file", "thumb", "colour", "palette", "ratio", "social"] as const) if (k in sent && (sent[k] === null || sent[k] === "")) patch[k] = undefined;
       return { op: "update", id, patch: patch as Partial<Item> };
     }
     case "remove": {
@@ -271,7 +281,7 @@ export function sortHints(items: Item[]): SortHints {
 }
 
 /** Picks a galaxy from what the thing is, where it came from and the words around it. */
-export function autosort(item: Pick<Item, "kind" | "url" | "title" | "tags" | "note" | "mime">, hints?: SortHints): CategoryId {
+export function autosort(item: Pick<Item, "kind" | "url" | "title" | "tags" | "note" | "mime" | "social">, hints?: SortHints): CategoryId {
   const score = new Map<CategoryId, number>();
   const add = (c: CategoryId, n: number) => score.set(c, (score.get(c) ?? 0) + n);
 
@@ -280,6 +290,9 @@ export function autosort(item: Pick<Item, "kind" | "url" | "title" | "tags" | "n
   if (item.kind === "video" || item.mime === "image/gif") add("motion", 3);
   if (item.kind === "note") add("concept", 2);
   if (item.kind === "image") add("aesthetic", 1);
+  // accounts are people and studios
+  if (item.kind === "account") add("designer", 4);
+  if (item.social?.post && PLATFORMS[item.social.platform].video) add("motion", 1);
 
   const host = hostOf(item.url);
   if (host) {
@@ -299,7 +312,7 @@ export function autosort(item: Pick<Item, "kind" | "url" | "title" | "tags" | "n
     for (const [c, n] of hints?.tags.get(t) ?? []) add(c, Math.min(n, 3));
   }
 
-  let best: CategoryId = item.kind === "note" ? "concept" : item.kind === "link" ? "misc" : "aesthetic";
+  let best: CategoryId = item.kind === "note" ? "concept" : item.kind === "account" ? "designer" : item.kind === "link" ? "misc" : "aesthetic";
   let top = 0;
   for (const [c, n] of score) if (n > top) [best, top] = [c, n];
   return best;
@@ -307,13 +320,14 @@ export function autosort(item: Pick<Item, "kind" | "url" | "title" | "tags" | "n
 
 // ---------- threads ----------
 
-export type Why = "string" | "wiki" | "tag" | "source" | "colour";
+export type Why = "string" | "wiki" | "tag" | "account" | "source" | "colour";
 export type Thread = { key: string; source: string; target: string; why: Why; label: string; linkId?: string };
 
 export const WHY_LABEL: Record<Why, string> = {
   string: "Red string",
   wiki: "[[Linked]] in a note",
   tag: "Shared tags",
+  account: "Same account",
   source: "Same source",
   colour: "Same colours",
 };
@@ -328,7 +342,10 @@ export const wikiLinks = (note: string) => [...note.matchAll(/\[\[([^\]|#]+)(?:[
 const PROFILE_HOSTS = ["behance.net", "dribbble.com", "instagram.com", "x.com", "twitter.com", "vimeo.com", "youtube.com", "are.na", "tiktok.com", "linkedin.com", "pinterest.com", "medium.com", "github.com"];
 const GENERIC_HOSTS = ["youtu.be", "google.com", "wikipedia.org", "pin.it", "t.co", "bit.ly", "substack.com", "notion.site", "unsplash.com", "flickr.com", "tumblr.com"];
 
-function sourceKey(url?: string) {
+function sourceKey(i: Item) {
+  // social accounts and their posts tie up by account instead
+  if (i.social) return "";
+  const url = i.url;
   const host = hostOf(url);
   if (!host || GENERIC_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return "";
   if (PROFILE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) {
@@ -385,10 +402,26 @@ export function threads(u: Universe, opts: { colour: boolean }): Thread[] {
       .forEach(([other, common]) => push(id, other, "tag", common.map((t) => `#${t}`).join(" ")));
   }
 
+  // same account: every post ties to the account's own card, or they chain up if it has none
+  const byAccount = new Map<string, Item[]>();
+  for (const i of u.items) {
+    if (!i.social?.handle) continue;
+    const k = `${i.social.platform}:${i.social.handle.toLowerCase()}`;
+    byAccount.set(k, [...(byAccount.get(k) ?? []), i]);
+  }
+  for (const list of byAccount.values()) {
+    const s = list[0].social!;
+    const label = `${atHandle(s)} · ${PLATFORMS[s.platform].name}`;
+    const hub = list.find((i) => i.kind === "account");
+    const posts = list.filter((i) => i !== hub).sort((a, b) => a.added.localeCompare(b.added));
+    if (hub) for (const i of posts) push(hub.id, i.id, "account", label);
+    else for (let n = 1; n < posts.length; n++) push(posts[n - 1].id, posts[n].id, "account", label);
+  }
+
   // same source: chained in the order they were added
   const bySource = new Map<string, Item[]>();
   for (const i of u.items) {
-    const k = sourceKey(i.url);
+    const k = sourceKey(i);
     if (k) bySource.set(k, [...(bySource.get(k) ?? []), i]);
   }
   for (const [k, list] of bySource) {

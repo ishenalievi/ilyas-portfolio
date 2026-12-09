@@ -84,6 +84,7 @@ const THREAD: Record<Why, [number, number, number, number]> = {
   string: [204, 48, 64, 0.95], // red string
   wiki: [239, 230, 212, 0.5], // ivory
   tag: [176, 141, 87, 0.42], // brass
+  account: [217, 164, 65, 0.55], // amber: a post and whoever made it
   source: [72, 160, 168, 0.45], // teal
   colour: [217, 164, 65, 0.3], // amber
 };
@@ -96,7 +97,7 @@ const idOf = (end: string | N) => (typeof end === "string" ? end : end.id);
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** What a card's drawing depends on: when this changes, the card is redrawn. */
-const cardKey = (i: Item) => [i.kind, i.title, i.thumb, i.file, i.colour, i.category, i.url, i.note.slice(0, 200), i.mime].join("|");
+const cardKey = (i: Item) => [i.kind, i.title, i.thumb, i.file, i.colour, i.category, i.url, i.note.slice(0, 200), i.mime, i.social?.platform, i.social?.handle].join("|");
 
 // ---------- the scene ----------
 
@@ -288,7 +289,7 @@ function createScene(el: HTMLElement, fonts: Fonts, reduced: boolean, cb: Callba
     const R = radius();
     const linkForce = graph.d3Force("link");
     const charge = graph.d3Force("charge");
-    const strength: Record<Why, number> = { string: 0.9, wiki: 0.6, tag: 0.3, source: 0.4, colour: 0.15 };
+    const strength: Record<Why, number> = { string: 0.9, wiki: 0.6, tag: 0.3, account: 0.7, source: 0.4, colour: 0.15 };
 
     if (layout === "galaxies") {
       const anchors = new Map(
@@ -365,6 +366,12 @@ function createScene(el: HTMLElement, fonts: Fonts, reduced: boolean, cb: Callba
     }
     for (const n of nodes.values()) {
       n.opacityTo = view.matches ? (view.matches.has(n.id) ? 1 : 0.12) : focus ? (near.has(n.id) ? 1 : 0.2) : 1;
+      // the picked card stays crisp, out of the haze that softens the distance
+      const crisp = n.id === view.selected;
+      if (n.mat.fog === crisp) {
+        n.mat.fog = !crisp;
+        n.mat.needsUpdate = true;
+      }
     }
     const dim = !!focus || !!view.matches;
     graph

@@ -17,7 +17,8 @@ const csp = {
   "media-src": ["'self'"],
   // the private universe (/universe) uploads straight to its Vercel Blob store
   "connect-src": ["'self'", "https://api.github.com", "https://vercel.com", "https://*.blob.vercel-storage.com", ...toolbar("wss://ws-us3.pusher.com")],
-  "frame-src": preview ? ["https://vercel.live"] : ["'none'"],
+  // the universe plays YouTube, Vimeo and TikTok videos in its side sheet, only when asked
+  "frame-src": ["https://www.youtube-nocookie.com", "https://player.vimeo.com", "https://www.tiktok.com", ...toolbar()],
   "frame-ancestors": ["'none'"],
   "base-uri": ["'self'"],
   "form-action": ["'self'"],

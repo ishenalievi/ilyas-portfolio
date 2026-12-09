@@ -347,7 +347,7 @@
     },
     {
       "name": "Stamps",
-      "how": "Platform tags and tilted labels in mono capitals: paper for Instagram, oxblood for YouTube, deep teal for LinkedIn."
+      "how": "Platform tags and tilted labels in mono capitals: paper for Instagram, oxblood for YouTube, deep teal for LinkedIn. In the universe the other platforms follow suit, all from the brand's own colours: TikTok in navy ink, X and Threads in black, Bluesky and Behance in RL navy, Dribbble and Twitch in aubergine, Vimeo in RL green, Pinterest in RL red, Substack in amber, Are.na on paper. Video posts add a ▶ to the stamp."
     },
     {
       "name": "Now spinning",
@@ -359,11 +359,11 @@
     },
     {
       "name": "The universe",
-      "how": "An owner-only page at /universe (same lock as /brand, never linked from the site): a 3D moodboard of borrowed taste. Every saved thing is a torn paper card floating in space: pictures as taped clippings, notes as scraps with a highlighter swipe, colours as paint chips, fonts as specimen cards, each with a mono stamp. Cards gather into seven galaxies, each named by a torn label in its own colour: Concepts (accent 2), Campaigns (accent 1), Typography (accent 3), Designers (RL navy), Aesthetics (accent 4), Motion (RL green), Loose ends (RL red). The five stripes wrap the whole scene as a dimmed drum, with dust drifting in front."
+      "how": "An owner-only page at /universe (same lock as /brand, never linked from the site): a 3D moodboard of borrowed taste. Every saved thing is a torn paper card floating in space: pictures as taped clippings, notes as scraps with a highlighter swipe, colours as paint chips, fonts as specimen cards, and someone's account (a YouTube channel, an Instagram or TikTok profile) as a name card with their profile picture cut out round, or their initial in the platform's colour when the platform won't share one. Each card carries a mono stamp. Cards gather into seven galaxies, each named by a torn label in its own colour: Concepts (accent 2), Campaigns (accent 1), Typography (accent 3), Designers (RL navy), Aesthetics (accent 4), Motion (RL green), Loose ends (RL red). The five stripes wrap the whole scene as a dimmed drum, with dust drifting in front."
     },
     {
       "name": "Red string",
-      "how": "In the universe, cards are tied together like a detective's wall. Red strings are tied by hand; thin paper threads come from [[title]] links in notes, shared tags, the same source and, when switched on, close colours. A picked card lights its threads with small travelling dots and dims everything else."
+      "how": "In the universe, cards are tied together like a detective's wall. Red strings are tied by hand; thin threads come from [[title]] links in notes, shared tags, the same source and, when switched on, close colours. Every post or video ties itself to its maker's account card with an amber thread. A picked card lights its threads with small travelling dots and dims everything else."
     }
   ],
   "imagery": [
@@ -377,7 +377,8 @@
     "A content wall post can hold a series of pieces: paper arrow buttons under the picture flip through them with a quick crossfade, next to a mono 1 / 3 counter. Posts that only live on this site carry a plain paper stamp.",
     "Stickers are the owner's own picks, uploaded as PNGs with a transparent background. Uploads are scaled to cover about the same area as the others, so a tall guitar comes out narrower, not bigger. Their tricks add only drawn originals: a chalk hand print, a melting drip, guitar strings, a goal, a heart in a speech bubble.",
     "Artwork, characters and products owned by others are covered by a general disclaimer at the foot of every page (Keystatic → Site details → Footer disclaimer).",
-    "Universe pictures are other people's work saved for reference. They stay in private storage behind the owner lock and never appear on public pages."
+    "Universe pictures are other people's work saved for reference. They stay in private storage behind the owner lock and never appear on public pages.",
+    "Profile pictures of saved accounts and preview stills of saved posts are copied into the universe's private storage, never shown on public pages. Videos from YouTube, Vimeo and TikTok play inside the universe's side sheet only after a press, so nothing loads from those platforms until then."
   ],
   "motion": {
     "principles": [

@@ -25,6 +25,7 @@ import {
   type Op,
   type Universe,
 } from "@/lib/universe/model";
+import { atHandle, parseSocial, profileUrl, type PlatformId } from "@/lib/universe/platforms";
 import { ApiError, fetchUniverse, fileUrl, pullArena, sendOps, storeFile, unfurl, type Storage } from "./api";
 import { clipboardFiles, coloursOf, makeItem, parseText, prepareFiles, shrinkForThumb, type Prepared } from "./imports";
 import { ImportSheet } from "./ImportSheet";
@@ -274,6 +275,21 @@ export function UniverseApp() {
       const p = parseText(text);
       const made: Item[] = [];
       const links: Link[] = [];
+      // an account that's already in here gets picked instead of added twice
+      const accounts = new Map(
+        (current.current?.items ?? []).filter((i) => i.kind === "account" && i.social).map((i) => [`${i.social!.platform}:${i.social!.handle.toLowerCase()}`, i]),
+      );
+      const known: Item[] = [];
+      p.links = p.links.filter((l) => {
+        const s = parseSocial(l.url);
+        const had = s && !s.post ? accounts.get(`${s.platform}:${s.handle.toLowerCase()}`) : undefined;
+        if (had) known.push(had);
+        return !had;
+      });
+      if (known.length) {
+        toast(`Already in here: ${known.map((i) => atHandle(i.social!)).join(", ")}.`);
+        if (!p.links.length && !p.palettes.length && !p.arena.length && !p.note) pick(known[0].id, false);
+      }
       setBusy("Reading the links");
       try {
         const unfurled = await inBatches(p.links, 3, async (l, i) => {
@@ -292,12 +308,14 @@ export function UniverseApp() {
                 file: u.file,
                 thumb: u.thumb,
                 mime: u.mime,
-                source: "link",
+                social: u.social,
+                source: u.kind === "account" ? "account" : "link",
               },
               hints,
             ),
           );
-          if (u.failed) toast(`${hostOf(u.url)} wouldn't share a preview, so it's a bare link.`);
+          if (u.failed && u.kind === "account") toast(`${atHandle(u.social!)} wouldn't share a picture, so it's just the name.`);
+          else if (u.failed) toast(`${hostOf(u.url)} wouldn't share a preview, so it's a bare link.`);
         }
         for (const palette of p.palettes) {
           const chips = palette.map((hex) => makeItem({ kind: "colour", title: hex, colour: hex, palette, source: "paste" }, hints));
@@ -322,7 +340,16 @@ export function UniverseApp() {
         setBusy(null);
       }
     },
-    [addPrepared, busy, hints, toast],
+    [addPrepared, busy, hints, pick, toast],
+  );
+
+  const importAccount = useCallback(
+    (platform: PlatformId, handle: string) => {
+      const h = handle.trim();
+      // a pasted link to the profile works too
+      importText(/^https?:\/\//i.test(h) ? h : profileUrl(platform, h.replace(/^@/, "").replace(/\/+$/, "")));
+    },
+    [importText],
   );
 
   const importArena = useCallback((channel: string) => importText(`arena:${channel.trim().replace(/\/+$/, "").split("/").pop()}`), [importText]);
@@ -649,7 +676,7 @@ export function UniverseApp() {
         />
       )}
 
-      {importOpen && <ImportSheet busy={busy} onClose={() => setImportOpen(false)} onFiles={importFiles} onText={importText} onArena={importArena} onExport={exportBackup} />}
+      {importOpen && <ImportSheet busy={busy} onClose={() => setImportOpen(false)} onFiles={importFiles} onText={importText} onArena={importArena} onAccount={importAccount} onExport={exportBackup} />}
 
       {dropping && (
         <div className="uv-drop" aria-hidden="true">

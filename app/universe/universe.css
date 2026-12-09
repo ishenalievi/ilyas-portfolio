@@ -115,11 +115,29 @@
   box-shadow: 0.18rem 0.18rem 0 var(--a1);
 }
 .uv-preview { display: block; width: 100%; max-height: 46vh; object-fit: contain; background: var(--paper-2); }
+.uv-account { flex: none; display: flex; align-items: center; gap: 1rem; }
+.uv-account-pic {
+  flex: none; width: 5.5rem; height: 5.5rem; border-radius: 50%; object-fit: cover;
+  box-shadow: 0 0 0 0.3rem var(--plat), 0.3rem 0.35rem 0 0.3rem var(--shade);
+  display: grid; place-content: center; background: var(--plat); color: var(--plat-ink); font: 400 2.6rem/1 var(--f-display);
+}
+.uv-account-who { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; font: 700 var(--ui)/1.2 var(--f-mono); letter-spacing: 0.04em; color: var(--ink-soft); word-break: break-all; }
+.uv-plat { padding: 0.3rem 0.5rem; rotate: -2deg; background: var(--plat); color: var(--plat-ink); outline: 2px solid var(--ink); outline-offset: -2px; text-transform: uppercase; letter-spacing: 0.06em; }
+.uv-player { flex: none; display: block; width: 100%; max-height: 60vh; border: 0; background: var(--ink); }
+.uv-play { flex: none; position: relative; display: block; width: 100%; max-height: 46vh; padding: 0; border: 0; background: var(--ink); cursor: pointer; overflow: hidden; }
+.uv-play img { width: 100%; height: 100%; object-fit: cover; }
+.uv-play-label {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; rotate: -2deg; padding: 0.6rem 0.85rem;
+  background: var(--a1); color: var(--on-ground); font: 700 var(--ui)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase;
+  box-shadow: 0.25rem 0.25rem 0 var(--shade); transition: scale 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.uv-play:active .uv-play-label { scale: 0.97; }
+.uv-play:focus-visible { outline: 3px solid var(--a3); outline-offset: 3px; }
 .uv-field { display: flex; flex-direction: column; gap: 0.35rem; }
 .uv-field .eyebrow { margin: 0; }
 .uv-grow { flex: 1; min-width: 0; }
 .uv-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; }
-.uv-panel input, .uv-panel select, .uv-panel textarea, .uv-import input, .uv-import textarea {
+.uv-panel input, .uv-panel select, .uv-panel textarea, .uv-import input, .uv-import select, .uv-import textarea {
   width: 100%; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0;
   background: transparent; color: var(--ink); padding: 0.4rem 0.1rem;
   font: 400 1rem/1.45 var(--f-body);
@@ -150,6 +168,7 @@
 .uv-threads li[data-why="string"] > button:first-child { border-left-color: #cc3040; }
 .uv-threads li[data-why="wiki"] > button:first-child { border-left-color: var(--ink-soft); }
 .uv-threads li[data-why="source"] > button:first-child { border-left-color: var(--a2); }
+.uv-threads li[data-why="account"] > button:first-child { border-left-color: var(--a3); }
 .uv-threads li[data-why="colour"] > button:first-child { border-left-color: var(--a3); }
 .uv-why { display: block; margin-bottom: 0.15rem; font: 700 var(--ui)/1.2 var(--f-mono); letter-spacing: 0.04em; color: var(--ink-soft); overflow-wrap: anywhere; }
 .uv-cut { border: 0; cursor: pointer; padding: 0 0.6rem; background: var(--a1); color: var(--wood-text); font: 700 var(--ui)/1 var(--f-mono); text-transform: uppercase; letter-spacing: 0.05em; }
@@ -185,6 +204,7 @@
 .uv-import-part { display: flex; flex-direction: column; gap: 0.55rem; align-items: flex-start; padding-top: 1rem; border-top: 2px dashed var(--line); }
 .uv-import-part .btn { border: 0; }
 .uv-import-part form { width: 100%; }
+.uv-account-form select { width: auto; flex: none; cursor: pointer; }
 
 /* ---------- drop zone, toasts, empty and loading states ---------- */
 .uv-drop {

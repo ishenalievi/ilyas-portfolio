@@ -3,9 +3,10 @@
 // The sheet that slides in when a card is picked: the thing up close, its galaxy,
 // tags, notes and every thread tied to it.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Torn } from "@/components/collage";
 import { CATEGORIES, WHY_LABEL, allTags, autosort, cleanTag, hostOf, type CategoryId, type Item, type SortHints, type Thread } from "@/lib/universe/model";
+import { PLATFORMS, atHandle, playerUrl } from "@/lib/universe/platforms";
 import { fileUrl } from "./api";
 
 type Props = {
@@ -28,6 +29,9 @@ const date = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "
 function Preview({ item, reduced }: { item: Item; reduced: boolean }) {
   const [family, setFamily] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  // the platform's player loads only when asked: nothing from YouTube or TikTok until then
+  const [playing, setPlaying] = useState<string | null>(null);
+  const player = playerUrl(item.url, item.social);
 
   useEffect(() => {
     if (item.kind !== "font" || !item.file) return;
@@ -65,6 +69,48 @@ function Preview({ item, reduced }: { item: Item; reduced: boolean }) {
         autoPlay={!reduced}
         style={{ aspectRatio: item.ratio ?? 16 / 9 }}
       />
+    );
+  if (item.kind === "account") {
+    const p = item.social ? PLATFORMS[item.social.platform] : null;
+    const handle = item.social ? atHandle(item.social) : "";
+    return (
+      <div className="uv-account" style={{ "--plat": p?.colour ?? "var(--ink)", "--plat-ink": p?.ink ?? "var(--paper)" } as CSSProperties}>
+        {item.thumb ? (
+          // eslint-disable-next-line @next/next/no-img-element -- private files, served only to the owner
+          <img className="uv-account-pic" src={fileUrl(item.thumb)} alt="" />
+        ) : (
+          <span className="uv-account-pic" aria-hidden="true">
+            {(item.title.replace(/^@/, "")[0] ?? "?").toUpperCase()}
+          </span>
+        )}
+        <p className="uv-account-who">
+          {p && <span className="uv-plat">{p.name}</span>}
+          {handle}
+        </p>
+      </div>
+    );
+  }
+  if (player && item.id === playing)
+    return (
+      <iframe
+        className="uv-player"
+        src={player}
+        title={item.title}
+        allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+        style={{ aspectRatio: item.social?.platform === "tiktok" ? 9 / 16 : 16 / 9 }}
+      />
+    );
+  if (player)
+    return (
+      <button type="button" className="uv-play" onClick={() => setPlaying(item.id)} style={{ aspectRatio: item.ratio ?? 16 / 9 }}>
+        {item.thumb && (
+          // eslint-disable-next-line @next/next/no-img-element -- private files, served only to the owner
+          <img src={fileUrl(item.thumb)} alt="" />
+        )}
+        <span className="uv-play-label">▶ Play it here</span>
+      </button>
     );
   if ((item.kind === "image" || item.kind === "link") && (item.file || item.thumb))
     // eslint-disable-next-line @next/next/no-img-element -- private files, served only to the owner
@@ -218,7 +264,7 @@ export function Panel({ item, items, threads, hints, linking, reduced, onChange,
 
           {item.url && (
             <a className="uv-source" href={item.url} target="_blank" rel="noopener noreferrer">
-              {hostOf(item.url) || "Source"} ↗
+              {item.social ? `Open on ${PLATFORMS[item.social.platform].name}` : hostOf(item.url) || "Source"} ↗
             </a>
           )}
 
