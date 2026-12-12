@@ -9,8 +9,11 @@ export const CATEGORIES = [
   { id: "campaign", label: "Campaigns", colour: "#9b1d30" },
   { id: "type", label: "Typography", colour: "#d9a441" },
   { id: "designer", label: "Designers", colour: "#23365e" },
-  { id: "aesthetic", label: "Aesthetics", colour: "#5a2a6b" },
+  { id: "aesthetic", label: "Design styles", colour: "#5a2a6b" },
   { id: "motion", label: "Motion", colour: "#1f4d3a" },
+  { id: "game", label: "Games", colour: "#2f5fd0" },
+  { id: "book", label: "Books", colour: "#b08d57" },
+  { id: "film", label: "Film & TV", colour: "#a62bc0" },
   { id: "misc", label: "Loose ends", colour: "#7d1424" },
 ] as const;
 
@@ -43,6 +46,8 @@ export type Item = {
   source?: string;
   /** a social account (kind "account"), or a post on one (kind "link") */
   social?: Social;
+  /** what the encyclopedia says the thing is (a game, a book…), looked up when it was added */
+  identified?: CategoryId;
   added: string;
 };
 
@@ -122,6 +127,7 @@ export function cleanItem(x: unknown): Item | null {
     ratio,
     source: str(o.source, 40) || undefined,
     social: kind === "account" && social?.post ? undefined : social,
+    identified: CATEGORIES.some((c) => c.id === o.identified && c.id !== "misc") ? (o.identified as CategoryId) : undefined,
     added: typeof o.added === "string" && !Number.isNaN(Date.parse(o.added)) ? new Date(o.added).toISOString() : new Date().toISOString(),
   };
 }
@@ -162,7 +168,7 @@ export function cleanOp(x: unknown): Op | null {
       const patch: Record<string, unknown> = {};
       for (const k of Object.keys(sent)) if (k !== "id" && k !== "added" && k in probe) patch[k] = probe[k as keyof Item];
       // a field sent as null or "" means "clear it"
-      for (const k of ["url", "file", "thumb", "colour", "palette", "ratio", "social"] as const) if (k in sent && (sent[k] === null || sent[k] === "")) patch[k] = undefined;
+      for (const k of ["url", "file", "thumb", "colour", "palette", "ratio", "social", "identified"] as const) if (k in sent && (sent[k] === null || sent[k] === "")) patch[k] = undefined;
       return { op: "update", id, patch: patch as Partial<Item> };
     }
     case "remove": {
@@ -248,6 +254,12 @@ const HOSTS: Record<CategoryId, string[]> = {
   motion: ["vimeo.com", "youtube.com", "youtu.be", "motionographer.com", "stashmedia.tv", "lottiefiles.com", "tiktok.com", "artofthetitle.com"],
   aesthetic: ["pinterest.com", "pin.it", "are.na", "cosmos.so", "savee.it", "tumblr.com", "unsplash.com", "flickr.com", "instagram.com", "siteinspire.com", "godly.website", "awwwards.com"],
   concept: ["wikipedia.org", "medium.com", "substack.com", "arxiv.org", "aeon.co", "lesswrong.com", "notion.site"],
+  game: [
+    "store.steampowered.com", "steamcommunity.com", "itch.io", "igdb.com", "backloggd.com", "howlongtobeat.com", "gog.com", "epicgames.com",
+    "nintendo.com", "playstation.com", "xbox.com", "boardgamegeek.com", "mobygames.com",
+  ],
+  book: ["goodreads.com", "openlibrary.org", "thestorygraph.com", "bookshop.org", "literal.club", "penguinrandomhouse.com", "isbndb.com"],
+  film: ["imdb.com", "letterboxd.com", "themoviedb.org", "mubi.com", "criterion.com", "rottentomatoes.com", "trakt.tv", "myanimelist.net", "anilist.co"],
   misc: [],
 };
 
@@ -256,8 +268,11 @@ const WORDS: Record<CategoryId, RegExp> = {
   designer: /\b(designers?|studio|art director|creative director|illustrators?|portfolio|photographers?|directors?|founders?)\b/i,
   campaign: /\b(campaigns?|ads?|advert\w*|commercials?|billboards?|ooh|activation|spots?|agency|brand film|launch|stunt|guerrilla)\b/i,
   motion: /\b(motion|animat\w*|mograph|cgi|3d|title sequence|vfx|loops?|gifs?|kinetic|frame by frame|showreel|reel)\b/i,
-  aesthetic: /\b(aesthetics?|moodboard|mood|[a-z]+core|vibes?|palettes?|textures?|interiors?|fashion|photography|editorial|look ?book|colou?rs?)\b/i,
+  aesthetic: /\b(aesthetics?|design styles?|moodboard|mood|[a-z]+core|vibes?|palettes?|textures?|interiors?|fashion|photography|editorial|look ?book|colou?rs?)\b/i,
   concept: /\b(concepts?|ideas?|theory|theories|principles?|frameworks?|essays?|philosophy|thinking|mental model|thesis|why|manifesto)\b/i,
+  game: /\b(video ?games?|games?|gaming|rpg|jrpg|roguelike|metroidvania|soulslike|indie game|playstation|nintendo|xbox|switch 2|steam deck|speedrun)\b/i,
+  book: /\b(books?|novels?|novella|authors?|reading list|memoir|manga|comics?|graphic novel|isbn|paperback|hardcover|chapters?)\b/i,
+  film: /\b(films?|movies?|cinema|cinematography|tv series|tv show|television|sitcom|anime|episodes?|seasons? \d+|trailer|screenplay)\b/i,
   misc: /$^/,
 };
 
@@ -281,14 +296,17 @@ export function sortHints(items: Item[]): SortHints {
 }
 
 /** Picks a galaxy from what the thing is, where it came from and the words around it. */
-export function autosort(item: Pick<Item, "kind" | "url" | "title" | "tags" | "note" | "mime" | "social">, hints?: SortHints): CategoryId {
+export function autosort(item: Pick<Item, "kind" | "url" | "title" | "tags" | "note" | "mime" | "social" | "identified">, hints?: SortHints): CategoryId {
   const score = new Map<CategoryId, number>();
   const add = (c: CategoryId, n: number) => score.set(c, (score.get(c) ?? 0) + n);
+
+  // looked up and known for sure: a game is a game, whatever the note around it says
+  if (item.identified) add(item.identified, 12);
 
   if (item.kind === "font") add("type", 10);
   if (item.kind === "colour") add("aesthetic", 6);
   if (item.kind === "video" || item.mime === "image/gif") add("motion", 3);
-  if (item.kind === "note") add("concept", 2);
+  if (item.kind === "note") add("concept", 1.5);
   if (item.kind === "image") add("aesthetic", 1);
   // accounts are people and studios
   if (item.kind === "account") add("designer", 4);
@@ -316,6 +334,43 @@ export function autosort(item: Pick<Item, "kind" | "url" | "title" | "tags" | "n
   let top = 0;
   for (const [c, n] of score) if (n > top) [best, top] = [c, n];
   return best;
+}
+
+/**
+ * What an encyclopedia's one-line description says a thing is: "2017 video game" → game,
+ * "1949 dystopian novel by George Orwell" → book, "Art movement" → design style.
+ * Reads the head of the line first (before "by", "of", "developed"…), where the noun that names it sits.
+ */
+const DESCRIBED: [CategoryId, RegExp][] = [
+  ["game", /\b(video ?games?|board games?|card games?|tabletop|role-playing games?|game series|game franchise|esports?|mobile games?|games?)\b/gi],
+  ["book", /\b(novels?|novellas?|books?|memoirs?|short stor(?:y|ies)|poems?|poetry|comics?|comic book|manga|graphic novels?|light novels?|literary works?|non-?fiction|essays?|treatises?|plays?|book series|fairy tales?)\b/gi],
+  ["film", /\b(films?|movies?|television series|tv series|television programs?|television shows?|miniseries|sitcoms?|anime|animated series|web series|documentar(?:y|ies)|film series|soap opera)\b/gi],
+  ["type", /\b(typefaces?|fonts?|type foundry|typeface family|font family)\b/gi],
+  ["campaign", /\b(advertising campaigns?|ad campaigns?|advertisements?|commercials?|slogans?|marketing campaigns?)\b/gi],
+  ["motion", /\b(motion graphics|animation techniques?|title sequences?|visual effects)\b/gi],
+  ["designer", /\b(designers?|art directors?|creative directors?|illustrators?|photographers?|architects?|typographers?|artists?|painters?|animators?|design studios?|design firms?|design agency|creative agency|advertising agency|filmmakers?|directors?)\b/gi],
+  ["aesthetic", /\b(art movements?|design movements?|architectural styles?|styles?|aesthetics?|subcultures?|fashion|art genres?|genre of (?:art|design|architecture)|artistic movements?|movements? in (?:art|design|architecture))\b/gi],
+  ["concept", /\b(concepts?|theor(?:y|ies)|principles?|ideas?|philosophy|philosophical|phenomen(?:on|a)|paradox(?:es)?|fallac(?:y|ies)|bias|effect|laws?|heuristics?|methods?|terms?|ideolog(?:y|ies)|thought experiments?|models?|frameworks?)\b/gi],
+];
+
+function lastHit(text: string): CategoryId | null {
+  let best: CategoryId | null = null;
+  let at = -1;
+  for (const [c, re] of DESCRIBED) {
+    for (const m of text.matchAll(re)) {
+      const end = (m.index ?? 0) + m[0].length;
+      // the later the word, the more it's the head noun ("video game developer" is a designer… well, a studio)
+      if (end > at) [best, at] = [c, end];
+    }
+  }
+  return best;
+}
+
+export function categoryFromDescription(description: string): CategoryId | null {
+  const d = description.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!d || /disambiguation|topics referred to by the same term/.test(d)) return null;
+  const head = d.split(/\s(?:by|of|from|developed|published|written|directed|created|produced|based|set|featuring|about|for|in which|starring|that|which|who)\s|[,;(]/)[0];
+  return lastHit(head) ?? lastHit(d);
 }
 
 // ---------- threads ----------

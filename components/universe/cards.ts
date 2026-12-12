@@ -147,6 +147,13 @@ function stamp(ctx: CanvasRenderingContext2D, fonts: Fonts, text: string, x: num
   ctx.restore();
 }
 
+/** Navy ink on the light galaxy colours (amber, brass), ivory on the dark ones. */
+function inkOn(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  const lum = 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+  return lum > 135 ? C.ink : C.ivory;
+}
+
 /** Draws one thing as its card. `picture` is its thumb (or a loaded font's family for fonts). */
 export function drawCard(item: Item, fonts: Fonts, picture?: CanvasImageSource & { width: number; height: number }, fontFamily?: string): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
@@ -281,7 +288,7 @@ export function drawCard(item: Item, fonts: Fonts, picture?: CanvasImageSource &
     ctx.fillStyle = C.inkSoft;
     ctx.fillText(wrap(ctx, item.title.toUpperCase(), W - 50, 1)[0] ?? "", PAD + W / 2, PAD + h - 36);
     ctx.restore();
-    stamp(ctx, fonts, "SPECIMEN", PAD + W - 150, PAD + 34, cat.colour, C.ivory, 0.05);
+    stamp(ctx, fonts, "SPECIMEN", PAD + W - 150, PAD + 34, cat.colour, inkOn(cat.colour), 0.05);
     tape(ctx, PAD + W / 2, PAD + 4, 140, (r() - 0.5) * 0.2, seed);
     return canvas;
   }
@@ -293,15 +300,21 @@ export function drawCard(item: Item, fonts: Fonts, picture?: CanvasImageSource &
     const titleLines = wrap(ctx, item.title, W - 56, 4);
     ctx.font = `20px ${fonts.body}`;
     const body = plain(item.note);
-    const bodyLines = body && item.kind === "note" ? wrap(ctx, body, W - 56, 4) : [];
-    const h = 64 + titleLines.length * 44 + (bodyLines.length ? 16 + bodyLines.length * 28 : 0) + 34;
+    // a note that was looked up carries its picture taped on top (box art, a cover, a poster)
+    const pic = item.kind === "note" && picture ? picture : null;
+    const picW = W - 28;
+    const picH = pic ? Math.min(380, picW / Math.min(1.9, Math.max(0.55, pic.width / Math.max(1, pic.height)))) : 0;
+    const top = pic ? picH + 14 : 0;
+    const bodyLines = body && item.kind === "note" ? wrap(ctx, body, W - 56, pic ? 2 : 4) : [];
+    const h = top + 64 + titleLines.length * 44 + (bodyLines.length ? 16 + bodyLines.length * 28 : 0) + 34;
     size(h);
     sheet(ctx, h, dark ? cat.colour : C.paper2, seed);
     ctx.save();
     tornPath(ctx, PAD, PAD, W, h, 7, seed);
     ctx.clip();
+    if (pic) cover(ctx, pic, pic.width, pic.height, PAD + 14, PAD + 14, picW, picH);
     ctx.textBaseline = "alphabetic";
-    let y = PAD + 72;
+    let y = PAD + top + 72;
     ctx.font = `italic 38px ${fonts.serif}`;
     titleLines.forEach((line, n) => {
       if (n === 0 && !dark) {
@@ -310,7 +323,7 @@ export function drawCard(item: Item, fonts: Fonts, picture?: CanvasImageSource &
         ctx.fillStyle = `${cat.colour}55`;
         ctx.fillRect(PAD + 24, y - 16, w + 8, 20);
       }
-      ctx.fillStyle = dark ? C.ivory : C.ink;
+      ctx.fillStyle = dark ? inkOn(cat.colour) : C.ink;
       ctx.fillText(line, PAD + 28, y);
       y += 44;
     });
@@ -325,7 +338,7 @@ export function drawCard(item: Item, fonts: Fonts, picture?: CanvasImageSource &
     }
     ctx.restore();
     if (platform) stamp(ctx, fonts, host, PAD + 22, PAD + 26, platform.colour, platform.ink);
-    else stamp(ctx, fonts, dark ? host || "LINK" : "NOTE", PAD + 22, PAD + 26, dark ? C.paper : cat.colour, dark ? C.ink : C.ivory);
+    else stamp(ctx, fonts, dark ? host || "LINK" : "NOTE", PAD + 22, PAD + 26, dark ? C.paper : cat.colour, dark ? C.ink : inkOn(cat.colour));
     tape(ctx, PAD + W - 70, PAD + 8, 110, 0.35 + r() * 0.2, seed);
     return canvas;
   }
@@ -350,7 +363,7 @@ export function drawLabel(text: string, count: number, colour: string, fonts: Fo
   tornPath(ctx, 10, 10, w, h, 6, seed);
   ctx.fillStyle = colour;
   ctx.fill();
-  ctx.fillStyle = colour === "#d9a441" ? C.ink : C.ivory;
+  ctx.fillStyle = inkOn(colour);
   ctx.textBaseline = "alphabetic";
   ctx.font = `64px ${fonts.display}`;
   ctx.fillText(text.toUpperCase(), 10 + 35, 10 + 76);

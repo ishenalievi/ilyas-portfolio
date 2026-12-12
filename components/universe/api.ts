@@ -1,7 +1,7 @@
 // How the universe page talks to its private store (/api/universe/…).
 
 import { uploadPresigned } from "@vercel/blob/client";
-import type { Op, Universe } from "@/lib/universe/model";
+import type { CategoryId, Op, Universe } from "@/lib/universe/model";
 import type { Social } from "@/lib/universe/platforms";
 
 export type Storage = "blob" | "local" | "none";
@@ -66,3 +66,7 @@ export const unfurl = (url: string) => post("/api/universe/unfurl", { url }).the
 
 export const pullArena = (channel: string) =>
   post("/api/universe/arena", { channel }).then(answer<{ channel: string; drafts: Record<string, unknown>[] }>);
+
+export type Identified = { title?: string; description?: string; page?: string; category?: CategoryId; thumb?: string; ratio?: number; failed?: string };
+/** What a thing is and a picture of it, from Wikipedia. */
+export const identify = (title: string, picture = true) => post("/api/universe/identify", { title, picture }).then(answer<Identified>);
