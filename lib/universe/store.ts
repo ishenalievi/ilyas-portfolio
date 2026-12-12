@@ -1,5 +1,9 @@
-// Where the visual universe lives: a private Vercel Blob store.
-// Nothing in it has a public address; the page reads it through /api/universe/…,
+// Where the visual universe lives.
+// - The list (everything in it and the red strings): a private Firestore database when
+//   FIREBASE_SERVICE_ACCOUNT is set (see firestore.ts), otherwise universe/index.json in the Blob store.
+//   The first time Firestore is used it copies the list over from the Blob store, which keeps its copy as a backup.
+// - Pictures, clips and fonts: a private Vercel Blob store.
+// Nothing has a public address; the page reads it all through /api/universe/…,
 // which checks that it's you first.
 //
 // The store is connected to the Vercel project, which adds BLOB_STORE_ID: on Vercel the
@@ -13,12 +17,16 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { BlobNotFoundError, BlobPreconditionFailedError, del, get, head, put } from "@vercel/blob";
+import { firestoreChange, firestoreLoad, firestoreReady } from "./firestore";
 import { applyOps, cleanUniverse, emptyUniverse, isFilePath, type Op, type Universe } from "./model";
 
 export type Storage = "blob" | "local" | "none";
 const keyless = Boolean(process.env.BLOB_STORE_ID && (process.env.VERCEL || process.env.VERCEL_OIDC_TOKEN));
 export const storage: Storage =
   process.env.BLOB_READ_WRITE_TOKEN || keyless ? "blob" : process.env.NODE_ENV === "development" ? "local" : "none";
+
+/** Where the list is kept: Firestore, a file in the Blob store, or the .universe folder. */
+export const listStore: "firestore" | Storage = storage !== "none" && firestoreReady ? "firestore" : storage;
 
 const INDEX = "universe/index.json";
 const LOCAL = path.join(process.cwd(), ".universe");
@@ -77,11 +85,26 @@ async function writeIndex(u: Universe, etag?: string) {
 }
 
 export async function loadUniverse() {
+  if (listStore === "firestore") return firestoreLoad(previousList);
   return (await readIndex()).universe;
+}
+
+/** The list as it was before Firestore, for the one-time copy. Null when there was none. */
+async function previousList(): Promise<Universe | null> {
+  const { universe } = await readIndex();
+  return universe.items.length || universe.links.length ? universe : null;
 }
 
 /** Applies changes on top of whatever is saved right now, then removes files nothing uses any more. */
 export async function changeUniverse(ops: Op[]) {
+  if (listStore === "firestore") {
+    const { universe, extra: orphans } = await firestoreChange(previousList, (u) => {
+      const next = applyOps(u, ops);
+      return { universe: next.universe, extra: next.orphans };
+    });
+    if (orphans.length) await removeFiles(orphans).catch(() => {});
+    return universe;
+  }
   for (let attempt = 0; ; attempt++) {
     const { universe, etag } = await readIndex(true);
     const next = applyOps(universe, ops);

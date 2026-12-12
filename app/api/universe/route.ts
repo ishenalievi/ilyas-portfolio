@@ -13,7 +13,12 @@ const notSetUp = () => Response.json({ error: "storage", storage }, { status: 50
 export async function GET(req: NextRequest) {
   if (!(await fromOwner(req))) return hidden();
   if (storage === "none") return notSetUp();
-  return Response.json({ universe: await loadUniverse(), storage }, { headers: noStore });
+  try {
+    return Response.json({ universe: await loadUniverse(), storage }, { headers: noStore });
+  } catch (e) {
+    console.error("universe: load failed", e instanceof Error ? `${e.name}: ${e.message}` : e);
+    return Response.json({ error: "Couldn't load" }, { status: 502, headers: noStore });
+  }
 }
 
 export async function POST(req: NextRequest) {
