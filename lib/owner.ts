@@ -1,6 +1,9 @@
 // Who counts as the site's owner, for the private pages (/brand, /universe) and the
-// universe's data. The owner is whoever is signed in to the editor (/keystatic) with
-// the GitHub account that owns the repo.
+// universe's data. Two ways in, either is enough:
+// - "Sign in with Google" at /login, with the one Google account named in OWNER_EMAIL
+//   (set in Vercel, kept out of this public code). That gives the browser a signed pass
+//   for 30 days: laptop, PC and phone each sign in once.
+// - Being signed in to the editor (/keystatic) with the GitHub account that owns the repo.
 //
 // On your own computer with `npm run dev` the editor has no sign-in, so everything opens.
 
@@ -42,11 +45,73 @@ export async function isOwner(token: string) {
   }
 }
 
+// ---------- the Google sign-in's pass ----------
+
+export const SESSION = "owner-session";
+export const SESSION_DAYS = 30;
+
+/** Google sign-in works once Vercel has its three settings. */
+export const googleReady = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.OWNER_EMAIL);
+
+const enc = new TextEncoder();
+const b64url = (bytes: ArrayBuffer | Uint8Array) =>
+  btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+const unb64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+// The pass is signed with a key made from the Google app's secret, so there's no extra secret
+// to look after. Making a new Google secret signs everyone out.
+async function passKey() {
+  const secret = process.env.GOOGLE_CLIENT_SECRET;
+  if (!secret) return null;
+  return crypto.subtle.importKey("raw", enc.encode(`owner-session:v1:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+/** A signed pass that says "this browser is the owner's" until it runs out. */
+export async function makeSession() {
+  const key = await passKey();
+  if (!key) throw new Error("Google sign-in isn't set up");
+  const body = b64url(enc.encode(JSON.stringify({ v: 1, until: Date.now() + SESSION_DAYS * 86_400_000 })));
+  const sig = b64url(await crypto.subtle.sign("HMAC", key, enc.encode(body)));
+  return `${body}.${sig}`;
+}
+
+export async function checkSession(pass: string | undefined) {
+  if (!pass || pass.length > 400) return false;
+  const [body, sig] = pass.split(".");
+  const key = await passKey();
+  if (!key || !body || !sig) return false;
+  try {
+    if (!(await crypto.subtle.verify("HMAC", key, unb64url(sig), enc.encode(body)))) return false;
+    const data: { v?: unknown; until?: unknown } = JSON.parse(new TextDecoder().decode(unb64url(body)));
+    return data.v === 1 && typeof data.until === "number" && data.until > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export const passCookie = (value: string, maxAge: number) => ({
+  name: SESSION,
+  value,
+  maxAge,
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  path: "/",
+});
+
+/** Where a sign-in may send you back to: the private pages only, never another site. */
+export const safeNext = (next: string | null | undefined) =>
+  next && /^\/(universe|brand)(\/[\w\-./]*)?$/.test(next) && !next.includes("..") ? next : "/universe";
+
 type WithCookies = { cookies: { get(name: string): { value: string } | undefined } };
 
 /** True when the request comes from the owner (or from `npm run dev` on your own computer). */
 export async function fromOwner(req: WithCookies) {
   if (localEditor) return true;
+  if (await checkSession(req.cookies.get(SESSION)?.value)) return true;
   const token = req.cookies.get(ACCESS)?.value;
   return !!token && (await isOwner(token));
 }

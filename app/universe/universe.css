@@ -49,6 +49,7 @@
 .uv-tools { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.7rem 0.9rem; }
 .uv-tools .btn { border: 0; }
 .uv-back { font: 700 var(--ui)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--on-ground); text-underline-offset: 0.3em; }
+.uv-signout { padding: 0; border: 0; background: none; cursor: pointer; text-decoration: underline; color: color-mix(in srgb, var(--on-ground) 70%, transparent); }
 .btn:disabled { opacity: 0.5; cursor: default; transform: none; }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 

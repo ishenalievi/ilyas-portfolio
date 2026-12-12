@@ -359,7 +359,7 @@
     },
     {
       "name": "The universe",
-      "how": "An owner-only page at /universe (same lock as /brand, never linked from the site): a 3D moodboard of borrowed taste. Every saved thing is a torn paper card floating in space: pictures as taped clippings, notes as scraps with a highlighter swipe, colours as paint chips, fonts as specimen cards, and someone's account (a YouTube channel, an Instagram or TikTok profile) as a name card with their profile picture cut out round, or their initial in the platform's colour when the platform won't share one. Each card carries a mono stamp. Cards gather into seven galaxies, each named by a torn label in its own colour: Concepts (accent 2), Campaigns (accent 1), Typography (accent 3), Designers (RL navy), Aesthetics (accent 4), Motion (RL green), Loose ends (RL red). The five stripes wrap the whole scene as a dimmed drum, with dust drifting in front."
+      "how": "An owner-only page at /universe (same lock as /brand, never linked from the site; strangers get the sign-in card): a 3D moodboard of borrowed taste. Every saved thing is a torn paper card floating in space: pictures as taped clippings, notes as scraps with a highlighter swipe, colours as paint chips, fonts as specimen cards, and someone's account (a YouTube channel, an Instagram or TikTok profile) as a name card with their profile picture cut out round, or their initial in the platform's colour when the platform won't share one. Each card carries a mono stamp. Cards gather into seven galaxies, each named by a torn label in its own colour: Concepts (accent 2), Campaigns (accent 1), Typography (accent 3), Designers (RL navy), Aesthetics (accent 4), Motion (RL green), Loose ends (RL red). The five stripes wrap the whole scene as a dimmed drum, with dust drifting in front."
     },
     {
       "name": "Red string",
@@ -485,6 +485,7 @@
     "Experience is a ruled ledger: dates, place, role. Back-to-back roles at one place are one entry, roles stacked newest first, each title in the same role column as every other entry, their dates joined by a thin line with oxblood square markers, like a LinkedIn promotion.",
     "On phones some stickers hide so the margins stay clear.",
     "Page not found and Something broke share one card: the ゴゴゴ, a big line, a one-line shrug and a Back home button (Something broke adds Try again). It never shows why something broke.",
-    "The universe fills the whole window: name and search on top, galaxy labels down the left, layouts along the bottom, and the picked card's torn sheet on the right (a bottom sheet on phones). The 3D card always lands in the space the sheet leaves free."
+    "The universe fills the whole window: name and search on top, galaxy labels down the left, layouts along the bottom, and the picked card's torn sheet on the right (a bottom sheet on phones). The 3D card always lands in the space the sheet leaves free.",
+    "The sign-in card (/login) is one torn paper sheet with a hard shadow, alone on the moving stripes: the ransom-note title of the private page it guards, an italic serif line, a single Sign in with Google button (text only, no Google logo) and a mono Back to the site link. Errors land as a tilted oxblood note above the button."
   ]
 }

@@ -580,6 +580,12 @@ export function UniverseApp() {
           <NextLink className="uv-back" href="/">
             Back to the site
           </NextLink>
+          {/* forgets the Google sign-in on this browser */}
+          <form action="/api/auth/logout" method="post">
+            <button type="submit" className="uv-back uv-signout">
+              Sign out
+            </button>
+          </form>
         </div>
       </header>
 
@@ -706,10 +712,10 @@ function Trouble({ problem }: { problem: Problem }) {
           {problem === "gone" ? (
             <>
               <h2>Your sign-in ran out.</h2>
-              <p>Happens every 8 hours. Reloading renews it; if not, sign in at /keystatic first.</p>
-              <button type="button" className="btn" onClick={() => location.reload()}>
-                Reload
-              </button>
+              <p>It lasts 30 days on each device, then asks again. One click.</p>
+              <a className="btn" href="/login?next=/universe">
+                Sign in again
+              </a>
             </>
           ) : (
             <>

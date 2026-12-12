@@ -1,0 +1,24 @@
+/* The sign-in card (/login): one torn sheet with a hard shadow on the moving stripes. */
+
+.login {
+  min-height: 100vh; min-height: 100dvh;
+  display: grid; place-items: center;
+  padding: clamp(16px, 4vw, 48px);
+}
+.login .tsheet { width: min(34rem, 100%); }
+.login-card { padding: clamp(1.6rem, 4vw, 2.8rem); color: var(--ink); }
+.login-card .eyebrow { margin: 0 0 0.9rem; }
+.login-ransom { gap: 0.25rem 0.5rem; margin-bottom: 1.6rem; }
+.login-ransom .r1 { font-size: clamp(2.2rem, 7vw, 3.8rem); }
+.login-ransom .r2 { font-size: clamp(1.25rem, 3.6vw, 2rem); }
+.login-h { margin: 0 0 0.6rem; font: italic 400 clamp(1.6rem, 4vw, 2.3rem)/1.08 var(--f-serif); }
+.login-p { margin: 0 0 1.4rem; }
+.login-error {
+  margin: 0 0 1.4rem; padding: 0.7rem 0.85rem; rotate: -1deg;
+  background: var(--a1); color: var(--on-ground);
+  font: 700 max(13px, 0.78rem)/1.45 var(--f-mono); letter-spacing: 0.03em;
+  box-shadow: 0.22rem 0.25rem 0 var(--shade);
+}
+.login-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
+.login-back { font: 700 max(13px, 0.78rem)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); text-underline-offset: 0.3em; }
+.login .btn:active { transform: scale(0.97); }
