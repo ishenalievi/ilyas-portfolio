@@ -26,7 +26,7 @@ import {
   type Universe,
 } from "@/lib/universe/model";
 import { atHandle, parseSocial, profileUrl, type PlatformId } from "@/lib/universe/platforms";
-import { ApiError, fetchUniverse, fileUrl, pullArena, sendOps, storeFile, unfurl, type Storage, type Unfurled } from "./api";
+import { ApiError, fetchUniverse, fileUrl, identify, pullArena, sendOps, storeFile, unfurl, type Identified, type Storage, type Unfurled } from "./api";
 import { clipboardFiles, coloursOf, makeItem, parseText, prepareFiles, shrinkForThumb, type Prepared } from "./imports";
 import { ImportSheet } from "./ImportSheet";
 import { Panel } from "./Panel";
@@ -294,6 +294,103 @@ export function UniverseApp() {
     [linkFrom, selected, tie],
   );
 
+  // ---------- looking things up ----------
+
+  /**
+   * Applies what a lookup found to a card, if the card is still there: what it is (which moves it,
+   * unless the owner picked its galaxy) and its picture (unless it has one by now).
+   */
+  const applyLookup = useCallback(
+    async (id: string, r: Identified, picture: { thumb?: string; ratio?: number } = r) => {
+      const now = current.current?.items.find((i) => i.id === id);
+      if (!now) return null;
+      const patch: Partial<Item> = {};
+      if (r.category && r.category !== "misc" && r.category !== now.identified) patch.identified = r.category;
+      if (now.sorted === "auto") {
+        const c = autosort({ ...now, ...patch }, sortHints(current.current?.items ?? []));
+        if (c !== now.category) patch.category = c;
+      }
+      if (picture.thumb && !now.thumb) Object.assign(patch, { thumb: picture.thumb, ratio: picture.ratio });
+      if (!Object.keys(patch).length) return null;
+      return (await change([{ op: "update", id, patch }])) ? patch : null;
+    },
+    [change],
+  );
+
+  /** New notes and bare links get looked up on Wikipedia: what they are, and a picture. */
+  const lookUp = useCallback(
+    async (added: Item[]) => {
+      const want = added.filter((i) => i.kind === "note" || (i.kind === "link" && !i.thumb && !i.social));
+      // a big import (a vault of notes, a backup) isn't worth a hundred lookups
+      if (!want.length || want.length > 12) return;
+      const found = await inBatches(want, 3, async (i) => {
+        const r = await identify(i.title, !i.thumb).catch(() => null);
+        if (!r || r.failed) return null;
+        const patch = await applyLookup(i.id, r);
+        return patch ? { title: i.title, patch } : null;
+      });
+      const done = found.filter((f): f is NonNullable<typeof f> => !!f);
+      if (!done.length) return;
+      if (done.length === 1) {
+        const { title, patch } = done[0];
+        const where = patch.category ? `Moved to ${categoryOf(patch.category).label}` : "";
+        const pic = patch.thumb ? "found a picture" : "";
+        toast(`Looked up “${title}”: ${[where, pic].filter(Boolean).join(", ").replace(/^f/, "F")}.`);
+      } else {
+        const pics = done.filter((d) => d.patch.thumb).length;
+        const moved = done.filter((d) => d.patch.category).length;
+        toast(`Looked up ${done.length}: ${[moved && `${moved} sorted`, pics && `${pics} with pictures`].filter(Boolean).join(", ")}.`);
+      }
+    },
+    [applyLookup, toast],
+  );
+
+  /** The picked card's "Find a picture": a fresh Wikipedia lookup. */
+  const findPicture = useCallback(
+    async (item: Item) => {
+      setBusy("Looking it up");
+      try {
+        const r = await identify(item.title, true);
+        if (r.failed) return toast(`Couldn't reach Wikipedia: ${r.failed}`);
+        if (!r.title) return toast(`Wikipedia has never heard of “${item.title}”. Paste a Pinterest pin instead.`);
+        const patch = await applyLookup(item.id, r);
+        if (patch?.thumb) toast(`Found ${r.title}${r.description ? `, ${r.description}` : ""}.`);
+        else toast(`${r.title} has no picture on Wikipedia. Paste a Pinterest pin instead.`);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "Couldn't look it up");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [applyLookup, toast],
+  );
+
+  /** A picture for the picked card from a pasted link: a Pinterest pin, any page, or a picture itself. */
+  const pictureFrom = useCallback(
+    async (item: Item, url: string) => {
+      setBusy("Fetching the picture");
+      try {
+        const u = await unfurl(url);
+        const thumb = u.thumb ?? (u.kind === "image" ? u.file : undefined);
+        if (!thumb) return toast(`${hostOf(url) || "That link"} wouldn't share a picture.`);
+        const ratio = await new Promise<number | undefined>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(img.naturalWidth / Math.max(1, img.naturalHeight));
+          img.onerror = () => resolve(undefined);
+          img.src = fileUrl(thumb);
+        });
+        // a pasted picture replaces the old one
+        if (await change([{ op: "update", id: item.id, patch: { thumb, ...(ratio ? { ratio } : {}) } }])) toast("Picture swapped.");
+      } catch (e) {
+        if (signedOutError(e)) setSignedOut(true);
+        toast(e instanceof Error ? e.message : "Couldn't fetch it");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [change, toast],
+  );
+
   // ---------- importing ----------
 
   /** Uploads what was prepared, then adds it all in one save. */
@@ -325,9 +422,10 @@ export function UniverseApp() {
         const by = new Map<string, number>();
         for (const i of added) by.set(categoryOf(i.category).label, (by.get(categoryOf(i.category).label) ?? 0) + 1);
         toast(`Added ${added.length}. Sorted into ${[...by].map(([k, v]) => `${k} ${v}`).join(", ")}.`);
+        void lookUp(added);
       }
     },
-    [change, storage, toast],
+    [change, lookUp, storage, toast],
   );
 
   const mergeBackup = useCallback(
@@ -768,6 +866,9 @@ export function UniverseApp() {
           linking={linkFrom === picked.id}
           reduced={reduced}
           onChange={(patch) => change([{ op: "update", id: picked.id, patch }])}
+          busy={!!busy}
+          onFindPicture={() => findPicture(picked)}
+          onPictureFrom={(url) => pictureFrom(picked, url)}
           onPick={(id) => pick(id)}
           onClose={() => setSelected(null)}
           onTie={() => setLinkFrom((f) => (f ? null : picked.id))}

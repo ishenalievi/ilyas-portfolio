@@ -138,6 +138,7 @@
 .uv-field .eyebrow { margin: 0; }
 .uv-grow { flex: 1; min-width: 0; }
 .uv-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; }
+.uv-picture .uv-row { align-items: center; }
 .uv-panel input, .uv-panel select, .uv-panel textarea, .uv-import input, .uv-import select, .uv-import textarea {
   width: 100%; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0;
   background: transparent; color: var(--ink); padding: 0.4rem 0.1rem;

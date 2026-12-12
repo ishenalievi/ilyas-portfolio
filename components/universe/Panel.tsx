@@ -17,6 +17,9 @@ type Props = {
   linking: boolean;
   reduced: boolean;
   onChange: (patch: Partial<Item>) => void;
+  busy: boolean;
+  onFindPicture: () => void;
+  onPictureFrom: (url: string) => void;
   onPick: (id: string) => void;
   onClose: () => void;
   onTie: () => void;
@@ -112,7 +115,7 @@ function Preview({ item, reduced }: { item: Item; reduced: boolean }) {
         <span className="uv-play-label">▶ Play it here</span>
       </button>
     );
-  if ((item.kind === "image" || item.kind === "link") && (item.file || item.thumb))
+  if ((item.kind === "image" || item.kind === "link" || item.kind === "note") && (item.file || item.thumb))
     // eslint-disable-next-line @next/next/no-img-element -- private files, served only to the owner
     return <img className="uv-preview" src={fileUrl(item.kind === "image" ? (item.file ?? item.thumb)! : item.thumb!)} alt={item.title} style={{ aspectRatio: item.ratio }} />;
   if (item.kind === "font")
@@ -144,7 +147,54 @@ function Preview({ item, reduced }: { item: Item; reduced: boolean }) {
   return null;
 }
 
-export function Panel({ item, items, threads, hints, linking, reduced, onChange, onPick, onClose, onTie, onCut, onDelete }: Props) {
+/** Where the card's picture comes from: Wikipedia, or a Pinterest pin (or any picture) pasted in. */
+function PictureFinder({ item, busy, onFind, onFrom }: { item: Item; busy: boolean; onFind: () => void; onFrom: (url: string) => void }) {
+  const [link, setLink] = useState("");
+  const send = () => {
+    const url = link.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) return;
+    setLink("");
+    onFrom(url);
+  };
+  return (
+    <div className="uv-field uv-picture">
+      <span className="eyebrow">Picture</span>
+      <div className="uv-row">
+        {!item.thumb && (
+          <button type="button" className="btn btn-ghost" onClick={onFind} disabled={busy}>
+            Find a picture
+          </button>
+        )}
+        <a className="uv-link-btn" href={`https://www.pinterest.com/search/pins/?q=${encodeURIComponent(item.title)}`} target="_blank" rel="noopener noreferrer">
+          Search Pinterest ↗
+        </a>
+      </div>
+      <input
+        value={link}
+        placeholder={item.thumb ? "Paste a pin or picture link to swap it" : "Or paste a pin or picture link"}
+        aria-label="Paste a Pinterest pin or picture link"
+        inputMode="url"
+        disabled={busy}
+        onChange={(e) => setLink(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            send();
+          }
+        }}
+        onPaste={(e) => {
+          const t = e.clipboardData.getData("text").trim();
+          if (/^https?:\/\/\S+$/i.test(t)) {
+            e.preventDefault();
+            onFrom(t);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+export function Panel({ item, items, threads, hints, linking, reduced, onChange, busy, onFindPicture, onPictureFrom, onPick, onClose, onTie, onCut, onDelete }: Props) {
   const [title, setTitle] = useState(item.title);
   const [note, setNote] = useState(item.note);
   const [tag, setTag] = useState("");
@@ -207,13 +257,17 @@ export function Panel({ item, items, threads, hints, linking, reduced, onChange,
               </select>
             </label>
             {item.sorted === "auto" ? (
-              <span className="uv-stamp">Autosorted</span>
+              <span className="uv-stamp">{item.identified ? "Looked up" : "Autosorted"}</span>
             ) : (
               <button type="button" className="uv-link-btn" onClick={() => onChange({ category: suggestion, sorted: "auto" })}>
                 Let autosort decide
               </button>
             )}
           </div>
+
+          {(item.kind === "note" || item.kind === "link") && (
+            <PictureFinder item={item} busy={busy} onFind={onFindPicture} onFrom={onPictureFrom} />
+          )}
 
           <div className="uv-field">
             <span className="eyebrow" id="uv-tags">
