@@ -217,6 +217,17 @@
 .uv-drop-big { margin: 0; font: 400 clamp(4rem, 14vw, 12rem)/0.9 var(--f-display); color: var(--a3); rotate: -3deg; text-shadow: 0.3rem 0.35rem 0 var(--shade); }
 .uv-drop-small { margin: 0; font: italic 400 clamp(1.1rem, 2vw, 1.6rem)/1.3 var(--f-serif); }
 
+/* changes that didn't reach the store: impossible to miss, never silent */
+.uv-unsaved {
+  position: absolute; z-index: 36; left: 50%; top: calc(var(--edge) + 4.2rem); translate: -50% 0; rotate: -0.6deg;
+  width: min(36rem, 100% - 2 * var(--edge));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 1rem; padding: 0.8rem 0.9rem;
+  background: var(--a1); color: var(--on-ground); box-shadow: 0.3rem 0.35rem 0 var(--shade);
+  animation: uv-pop 0.42s cubic-bezier(.3,1.6,.5,1);
+}
+.uv-unsaved p { flex: 1 1 16rem; margin: 0; font: 700 var(--ui)/1.45 var(--f-mono); letter-spacing: 0.03em; }
+.uv-unsaved .btn { border: 0; box-shadow: 0.2rem 0.2rem 0 var(--shade); }
+
 .uv-toasts { position: absolute; z-index: 35; left: 50%; bottom: calc(var(--edge) + 4rem); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; width: min(30rem, 100% - 2 * var(--edge)); }
 .uv-toast {
   margin: 0; padding: 0.65rem 0.9rem; background: var(--paper); color: var(--ink);
@@ -236,7 +247,7 @@
 .uv:has(.uv-panel) .uv-local { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .uv-panel, .uv-import, .uv-toast { animation: none; }
+  .uv-panel, .uv-import, .uv-toast, .uv-unsaved { animation: none; }
 }
 
 /* ---------- phones and narrow windows ---------- */
@@ -245,6 +256,7 @@
   .uv-top { grid-template-columns: 1fr auto; }
   .uv-search { grid-column: 1 / -1; grid-row: 2; }
   .uv-panel { top: 12.5rem; }
+  .uv-unsaved { top: calc(var(--edge) + 8.6rem); }
 }
 
 @media (max-width: 760px) {
@@ -262,4 +274,5 @@
   .uv-panel-scroll { padding: 1.2rem; }
   @keyframes uv-in { from { opacity: 0; translate: 0 2rem; } }
   .uv-toasts { bottom: calc(var(--edge) + 7.6rem); }
+  .uv-unsaved { top: calc(var(--edge) + 11rem); }
 }

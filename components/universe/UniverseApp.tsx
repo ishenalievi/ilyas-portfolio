@@ -26,7 +26,7 @@ import {
   type Universe,
 } from "@/lib/universe/model";
 import { atHandle, parseSocial, profileUrl, type PlatformId } from "@/lib/universe/platforms";
-import { ApiError, fetchUniverse, fileUrl, pullArena, sendOps, storeFile, unfurl, type Storage } from "./api";
+import { ApiError, fetchUniverse, fileUrl, pullArena, sendOps, storeFile, unfurl, type Storage, type Unfurled } from "./api";
 import { clipboardFiles, coloursOf, makeItem, parseText, prepareFiles, shrinkForThumb, type Prepared } from "./imports";
 import { ImportSheet } from "./ImportSheet";
 import { Panel } from "./Panel";
@@ -73,6 +73,22 @@ const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isCon
 
 type Problem = "gone" | "storage" | "offline";
 
+// Changes that didn't reach the store (signed out, offline, the store hiccuped) wait here,
+// on this device, until they can be saved. Nothing gets quietly lost.
+const UNSAVED = "uv-unsaved";
+const readUnsaved = (): Op[] => {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(UNSAVED) ?? "[]");
+    return Array.isArray(v) ? (v as Op[]) : [];
+  } catch {
+    return [];
+  }
+};
+const writeUnsaved = (ops: Op[]) => (ops.length ? localStorage.setItem(UNSAVED, JSON.stringify(ops.slice(-500))) : localStorage.removeItem(UNSAVED));
+const signedOutError = (e: unknown) => e instanceof ApiError && e.status === 404;
+// worth trying again later: no connection, or the store/server failed (not "your change was malformed")
+const retryable = (e: unknown) => e instanceof TypeError || (e instanceof ApiError && (e.status === 404 || e.status === 502 || e.status === 504 || e.status >= 520));
+
 export function UniverseApp() {
   const [universe, setUniverse] = useState<Universe | null>(null);
   const [storage, setStorage] = useState<Storage>("blob");
@@ -89,6 +105,10 @@ export function UniverseApp() {
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const [dropping, setDropping] = useState(false);
   const [aim, setAim] = useState<{ n: number; to: "selected" | "all" }>({ n: 0, to: "all" });
+  const [unsaved, setUnsaved] = useState(0);
+  const [signedOut, setSignedOut] = useState(false);
+  const saving = useRef(0);
+  const loadedAt = useRef(0);
   const reduced = useReducedMotion();
   const search = useRef<HTMLInputElement>(null);
   const current = useRef<Universe | null>(null);
@@ -106,32 +126,85 @@ export function UniverseApp() {
 
   const fail = useCallback(
     (e: unknown) => {
-      if (e instanceof ApiError && e.status === 404) setProblem("gone");
-      else if (e instanceof ApiError && e.status === 503) setProblem("storage");
+      if (signedOutError(e)) {
+        if (current.current) setSignedOut(true);
+        else setProblem("gone");
+      } else if (e instanceof ApiError && e.status === 503) setProblem("storage");
       else toast(e instanceof Error ? `That didn't work: ${e.message}` : "That didn't work.");
     },
     [toast],
   );
 
   const load = useCallback(() => {
-    fetchUniverse()
+    loadedAt.current = Date.now();
+    return fetchUniverse()
       .then(({ universe, storage }) => {
         setUniverse(universe);
         setStorage(storage);
         setProblem(null);
+        setSignedOut(false);
         // how the owner last had it arranged
         const saved = localStorage.getItem("uv-layout") as Layout | null;
         if (saved && LAYOUTS.some((l) => l.id === saved) && !current.current) setLayout(saved);
         if (!current.current) setColourThreads(localStorage.getItem("uv-colour-threads") === "1");
       })
       .catch((e) => {
-        if (e instanceof ApiError && e.status === 404) setProblem("gone");
+        if (signedOutError(e) && current.current) setSignedOut(true);
+        else if (signedOutError(e)) setProblem("gone");
         else if (e instanceof ApiError && e.status === 503) setProblem("storage");
-        else setProblem("offline");
+        else if (!current.current) setProblem("offline");
       });
   }, []);
 
-  useEffect(load, [load]);
+  /** Saves whatever was waiting on this device, oldest first. */
+  const flush = useCallback(async () => {
+    let queue = readUnsaved();
+    if (!queue.length) return setUnsaved(0);
+    const total = queue.length;
+    saving.current++;
+    try {
+      while (queue.length) {
+        const { universe } = await sendOps(queue.slice(0, 50));
+        setUniverse(universe);
+        queue = queue.slice(50);
+        writeUnsaved(queue);
+      }
+      setSignedOut(false);
+      toast(`Saved ${total === 1 ? "the change" : `${total} changes`} that ${total === 1 ? "was" : "were"} waiting.`);
+    } catch (e) {
+      if (signedOutError(e)) setSignedOut(true);
+      else toast("Still couldn't save. It's kept here; try again in a bit.");
+    } finally {
+      saving.current--;
+      setUnsaved(readUnsaved().length);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    load().then(() => {
+      setUnsaved(readUnsaved().length);
+      if (readUnsaved().length) flush();
+    });
+  }, [load, flush]);
+
+  // back on this tab after a while (another device may have changed things): fetch the latest,
+  // unless something is mid-save
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== "visible" || saving.current || Date.now() - loadedAt.current < 15_000) return;
+      load().then(() => {
+        if (readUnsaved().length && !saving.current) flush();
+      });
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+      window.removeEventListener("online", back);
+    };
+  }, [load, flush]);
 
   const arrange = (l: Layout) => {
     setLayout(l);
@@ -147,14 +220,25 @@ export function UniverseApp() {
     async (ops: Op[]) => {
       const before = current.current;
       if (before) setUniverse(applyOps(before, ops).universe);
+      saving.current++;
       try {
         const { universe } = await sendOps(ops);
         setUniverse(universe);
         return true;
       } catch (e) {
+        if (retryable(e)) {
+          // keep it on screen and on this device, and say so: the banner offers to sign in or try again
+          const queue = [...readUnsaved(), ...ops];
+          writeUnsaved(queue);
+          setUnsaved(queue.length);
+          if (signedOutError(e)) setSignedOut(true);
+          return false;
+        }
         fail(e);
         load();
         return false;
+      } finally {
+        saving.current--;
       }
     },
     [fail, load],
@@ -225,7 +309,13 @@ export function UniverseApp() {
           }
           return p.item;
         } catch (e) {
-          toast(`${p.item.title}: ${e instanceof Error ? e.message : "upload failed"}`);
+          // an upload refused because the sign-in ran out says only "Failed to retrieve…": ask the store who we are
+          const out = await fetchUniverse().then(
+            () => false,
+            (err: unknown) => signedOutError(err),
+          );
+          if (out) setSignedOut(true);
+          toast(out ? `Signed out, so “${p.item.title}” didn't upload. Sign in, then drop it in again.` : `${p.item.title}: ${e instanceof Error ? e.message : "upload failed"}`);
           return null;
         }
       });
@@ -294,7 +384,14 @@ export function UniverseApp() {
       try {
         const unfurled = await inBatches(p.links, 3, async (l, i) => {
           setBusy(`Reading link ${i + 1} of ${p.links.length}`);
-          return { line: l, u: await unfurl(l.url).catch(() => null) };
+          return {
+            line: l,
+            u: await unfurl(l.url).catch((e: unknown): Unfurled => {
+              if (signedOutError(e)) setSignedOut(true);
+              // keep the link anyway: it gets saved (or waits for the sign-in) as a bare link
+              return { kind: "link", title: "", url: l.url, failed: "unread" };
+            }),
+          };
         });
         for (const { line, u } of unfurled) {
           if (!u) continue;
@@ -688,6 +785,25 @@ export function UniverseApp() {
         <div className="uv-drop" aria-hidden="true">
           <p className="uv-drop-big">DROP IT.</p>
           <p className="uv-drop-small">It&apos;s yours now. Legally questionable, aesthetically correct.</p>
+        </div>
+      )}
+
+      {(unsaved > 0 || signedOut) && universe && (
+        <div className="uv-unsaved" role="alert">
+          <p>
+            {unsaved > 0
+              ? `${unsaved === 1 ? "1 change isn't" : `${unsaved} changes aren't`} saved yet${signedOut ? ": you're signed out" : ": couldn't reach the store"}. Kept on this device until it can be.`
+              : "You're signed out, so nothing you change will save."}
+          </p>
+          {signedOut ? (
+            <a className="btn" href="/login?next=/universe">
+              Sign in to save
+            </a>
+          ) : (
+            <button type="button" className="btn" onClick={flush}>
+              Try again
+            </button>
+          )}
         </div>
       )}
 

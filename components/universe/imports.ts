@@ -267,6 +267,11 @@ export async function prepareFiles(files: File[], hints: SortHints | undefined, 
 export type ParsedText = { links: { url: string; note: string }[]; palettes: string[][]; arena: string[]; note: { title: string; note: string } | null };
 
 const URL_RE = /https?:\/\/[^\s<>"')]+/gi;
+// an address typed without https:// ("skylrk.com", "www.it.studio/work"): only common endings,
+// so file names ("notes.md") and decimals stay words
+const TLDS =
+  "com|net|org|io|co|xyz|design|studio|art|app|dev|me|tv|fm|so|ai|gg|cc|ly|to|is|la|tf|uk|de|fr|jp|ca|au|nl|se|no|it|es|ch|be|at|dk|fi|pl|nz|us|kr|br|mx|info|site|website|space|works|agency|world|today|page|link|store|shop|club|online|live|media|film|ink|work|blog|news|digital|graphics|gallery|photo|photography|fashion|style|cool|fyi|one|wtf";
+const BARE_RE = new RegExp(`(^|[\\s(])((?:[a-z0-9-]+\\.)+(?:${TLDS})(?:\\/[^\\s<>"')]*)?)(?=$|[\\s),;!?])`, "gi");
 const HEX_RE = /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi;
 const ARENA_RE = /(?:https?:\/\/)?(?:www\.)?are\.na\/[^/\s]+\/([a-z0-9-]+)\/?|^arena:([a-z0-9-]+)$/i;
 
@@ -275,7 +280,7 @@ export function parseText(text: string): ParsedText {
   const out: ParsedText = { links: [], palettes: [], arena: [], note: null };
   const rest: string[] = [];
   for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
-    const line = raw.trim();
+    const line = raw.trim().replace(BARE_RE, (_, pre: string, addr: string) => `${pre}https://${addr}`);
     const arena = line.match(ARENA_RE);
     if (arena && !/\/block\//.test(line)) {
       out.arena.push(arena[1] ?? arena[2]);
