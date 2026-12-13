@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { fromOwner } from "@/lib/owner";
 import { cleanOp, type Op } from "@/lib/universe/model";
-import { changeUniverse, loadUniverse, storage } from "@/lib/universe/store";
+import { changeUniverse, loadUniverse, storage, StoreFullError } from "@/lib/universe/store";
 
 // The universe's index: everything in it and the red strings between them.
 // Only the owner gets an answer; everyone else is told it doesn't exist.
@@ -26,6 +26,8 @@ export async function POST(req: NextRequest) {
   try {
     return Response.json({ universe: await changeUniverse(ops), storage }, { headers: noStore });
   } catch (e) {
+    // kept on the page's device; the page offers to clear out leftovers
+    if (e instanceof StoreFullError) return Response.json({ error: "full" }, { status: 507, headers: noStore });
     // shows up in Vercel's logs; nothing secret in the store's error messages
     console.error("universe: save failed", e instanceof Error ? `${e.name}: ${e.message}` : e);
     return Response.json({ error: "Couldn't save" }, { status: 502, headers: noStore });

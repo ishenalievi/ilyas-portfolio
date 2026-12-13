@@ -26,7 +26,7 @@ import {
   type Universe,
 } from "@/lib/universe/model";
 import { atHandle, parseSocial, profileUrl, type PlatformId } from "@/lib/universe/platforms";
-import { ApiError, fetchUniverse, fileUrl, identify, pullArena, sendOps, storeFile, unfurl, type Identified, type Storage, type Unfurled } from "./api";
+import { ApiError, checkSpace, fetchUniverse, fileUrl, identify, pullArena, sendOps, storeFile, unfurl, type Identified, type SpaceReport, type Storage, type Unfurled } from "./api";
 import { clipboardFiles, coloursOf, makeItem, parseText, prepareFiles, shrinkForThumb, type Prepared } from "./imports";
 import { ImportSheet } from "./ImportSheet";
 import { Panel } from "./Panel";
@@ -84,10 +84,24 @@ const readUnsaved = (): Op[] => {
     return [];
   }
 };
-const writeUnsaved = (ops: Op[]) => (ops.length ? localStorage.setItem(UNSAVED, JSON.stringify(ops.slice(-500))) : localStorage.removeItem(UNSAVED));
+/** Keeps changes that couldn't be saved on this device. False when they're too big for the browser to keep. */
+const writeUnsaved = (ops: Op[]) => {
+  try {
+    if (ops.length) localStorage.setItem(UNSAVED, JSON.stringify(ops));
+    else localStorage.removeItem(UNSAVED);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** Stored files that changes waiting on this device still point to: never cleared out as leftovers. */
+const waitingFiles = (ops: Op[]) =>
+  ops.flatMap((o) => (o.op === "add" ? o.items.flatMap((i) => [i.file, i.thumb]) : o.op === "update" ? [o.patch.file, o.patch.thumb] : [])).filter((f): f is string => !!f);
+const storeFullError = (e: unknown) => e instanceof ApiError && e.status === 507;
+const mb = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.ceil(bytes / 1e3)} KB`);
 const signedOutError = (e: unknown) => e instanceof ApiError && e.status === 404;
 // worth trying again later: no connection, or the store/server failed (not "your change was malformed")
-const retryable = (e: unknown) => e instanceof TypeError || (e instanceof ApiError && (e.status === 404 || e.status === 502 || e.status === 504 || e.status >= 520));
+const retryable = (e: unknown) => e instanceof TypeError || (e instanceof ApiError && (e.status === 404 || e.status === 502 || e.status === 504 || e.status === 507 || e.status >= 520));
 
 export function UniverseApp() {
   const [universe, setUniverse] = useState<Universe | null>(null);
@@ -107,6 +121,10 @@ export function UniverseApp() {
   const [aim, setAim] = useState<{ n: number; to: "selected" | "all" }>({ n: 0, to: "all" });
   const [unsaved, setUnsaved] = useState(0);
   const [signedOut, setSignedOut] = useState(false);
+  const [storeFull, setStoreFull] = useState(false);
+  const [space, setSpace] = useState<SpaceReport | null>(null);
+  const [tooBig, setTooBig] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const saving = useRef(0);
   const loadedAt = useRef(0);
   const reduced = useReducedMotion();
@@ -163,22 +181,85 @@ export function UniverseApp() {
     const total = queue.length;
     saving.current++;
     try {
-      while (queue.length) {
-        const { universe } = await sendOps(queue.slice(0, 50));
-        setUniverse(universe);
-        queue = queue.slice(50);
-        writeUnsaved(queue);
-      }
+      const { universe } = await sendOps(queue, (d, t) => t > 1 && setBusy(`Saving ${d} of ${t}`));
+      setUniverse(universe);
+      queue = [];
+      writeUnsaved(queue);
       setSignedOut(false);
+      setStoreFull(false);
+      setTooBig(false);
       toast(`Saved ${total === 1 ? "the change" : `${total} changes`} that ${total === 1 ? "was" : "were"} waiting.`);
     } catch (e) {
       if (signedOutError(e)) setSignedOut(true);
+      else if (storeFullError(e)) setStoreFull(true);
       else toast("Still couldn't save. It's kept here; try again in a bit.");
     } finally {
+      setBusy(null);
       saving.current--;
       setUnsaved(readUnsaved().length);
     }
   }, [toast]);
+
+  /** Files that must never be cleared out: everything on screen, plus changes waiting on this device. */
+  const keepFiles = useCallback(
+    () => [...(current.current?.items ?? []).flatMap((i) => [i.file, i.thumb]).filter((f): f is string => !!f), ...waitingFiles(readUnsaved())],
+    [],
+  );
+
+  /** The full-store banner: first see what's taking the room, then (on a second press) clear the leftovers and save. */
+  const freeSpace = useCallback(
+    async (free: boolean) => {
+      setBusy(free ? "Clearing out leftovers" : "Checking the store");
+      try {
+        const report = await checkSpace(keepFiles(), free);
+        setSpace(report);
+        if (free) {
+          toast(`Cleared ${mb(report.freed ?? 0)} of leftovers. ${mb(report.used)} in use now.`);
+          if (report.used < 0.97e9) {
+            setStoreFull(false);
+            setSpace(null);
+            await flush();
+          }
+        }
+      } catch (e) {
+        if (signedOutError(e)) setSignedOut(true);
+        else toast(e instanceof Error ? `Couldn't check the store: ${e.message}` : "Couldn't check the store.");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [flush, keepFiles, toast],
+  );
+
+  /**
+   * Second press of "Throw them away": forgets the changes waiting on this device (an import
+   * the owner changed their mind about), deletes the files only they used, and shows what's saved.
+   */
+  const discardWaiting = useCallback(async () => {
+    setDiscarding(false);
+    const files = waitingFiles(readUnsaved());
+    writeUnsaved([]);
+    setUnsaved(0);
+    setTooBig(false);
+    setBusy("Throwing them away");
+    try {
+      await load();
+      if (files.length) {
+        // the screen may still show the thrown-away things for a moment; the store itself
+        // still refuses to delete anything the saved list uses
+        const gone = new Set(files);
+        const report = await checkSpace(keepFiles().filter((f) => !gone.has(f)), true, files);
+        setStoreFull(report.used >= 0.97e9);
+        setSpace(report.used >= 0.97e9 ? report : null);
+        toast(`Thrown away, along with ${mb(report.freed ?? 0)} of uploads nothing uses. ${mb(report.used)} in the store now.`);
+      } else toast("Thrown away.");
+    } catch (e) {
+      if (signedOutError(e)) setSignedOut(true);
+      toast("Thrown away here. Couldn't clear their uploads from the store yet; try See what's taking the room.");
+    } finally {
+      setBusy(null);
+    }
+  }, [keepFiles, load, toast]);
 
   useEffect(() => {
     load().then(() => {
@@ -222,16 +303,17 @@ export function UniverseApp() {
       if (before) setUniverse(applyOps(before, ops).universe);
       saving.current++;
       try {
-        const { universe } = await sendOps(ops);
+        const { universe } = await sendOps(ops, (d, t) => t > 1 && setBusy(`Saving ${d} of ${t}`));
         setUniverse(universe);
         return true;
       } catch (e) {
         if (retryable(e)) {
           // keep it on screen and on this device, and say so: the banner offers to sign in or try again
           const queue = [...readUnsaved(), ...ops];
-          writeUnsaved(queue);
+          if (!writeUnsaved(queue)) setTooBig(true);
           setUnsaved(queue.length);
           if (signedOutError(e)) setSignedOut(true);
+          if (storeFullError(e)) setStoreFull(true);
           return false;
         }
         fail(e);
@@ -397,6 +479,13 @@ export function UniverseApp() {
   const addPrepared = useCallback(
     async (prepared: Prepared[], links: Link[] = []) => {
       const total = prepared.reduce((n, p) => n + p.uploads.length, 0);
+      // a full store still takes uploads for a while, then refuses to save the list that uses them:
+      // every try would leave another copy of each file behind
+      if (total && storeFull) {
+        toast("The store is full, so nothing was uploaded. Free up space first (the banner below).");
+        prepared = prepared.filter((p) => !p.uploads.length);
+        if (!prepared.length && !links.length) return;
+      }
       let done = 0;
       const ok = await inBatches(prepared, 3, async (p) => {
         try {
@@ -425,7 +514,7 @@ export function UniverseApp() {
         void lookUp(added);
       }
     },
-    [change, lookUp, storage, toast],
+    [change, lookUp, storage, storeFull, toast],
   );
 
   const mergeBackup = useCallback(
@@ -889,22 +978,57 @@ export function UniverseApp() {
         </div>
       )}
 
-      {(unsaved > 0 || signedOut) && universe && (
+      {(unsaved > 0 || signedOut || storeFull) && universe && (
         <div className="uv-unsaved" role="alert">
           <p>
             {unsaved > 0
-              ? `${unsaved === 1 ? "1 change isn't" : `${unsaved} changes aren't`} saved yet${signedOut ? ": you're signed out" : ": couldn't reach the store"}. Kept on this device until it can be.`
-              : "You're signed out, so nothing you change will save."}
+              ? `${unsaved === 1 ? "1 change isn't" : `${unsaved} changes aren't`} saved yet${signedOut ? ": you're signed out" : storeFull ? ": the store is full (Vercel's free plan holds 1 GB)" : ": couldn't reach the store"}. ${tooBig ? "Too big for this browser to keep, so use + Add stuff → Download backup before you close this tab." : "Kept on this device until it can be."}`
+              : signedOut
+                ? "You're signed out, so nothing you change will save."
+                : "The store is full (Vercel's free plan holds 1 GB), so nothing new will save."}
           </p>
+          {storeFull && space && (
+            <p>
+              {mb(space.used)} stored in {space.files} files.{" "}
+              {space.leftovers.files
+                ? `${space.leftovers.files === 1 ? "1 file" : `${space.leftovers.files} files`} (${mb(space.leftovers.bytes)}) ${space.leftovers.files === 1 ? "is a leftover" : "are leftovers"} that nothing uses, from uploads that never got saved. Clearing them deletes them for good.`
+                : "No leftovers to clear."}
+              {space.used - space.leftovers.bytes > 0.97e9 &&
+                ` Still too full after that: the biggest things are ${space.biggest
+                  .filter((b) => b.bytes)
+                  .slice(0, 5)
+                  .map((b) => `“${b.title}” (${mb(b.bytes)})`)
+                  .join(", ")}. Deleting some of them makes room.`}
+            </p>
+          )}
           {signedOut ? (
             <a className="btn" href="/login?next=/universe">
               Sign in to save
             </a>
+          ) : storeFull && !space ? (
+            <button type="button" className="btn" onClick={() => freeSpace(false)} disabled={!!busy}>
+              See what&apos;s taking the room
+            </button>
+          ) : storeFull && space?.leftovers.files ? (
+            <button type="button" className="btn" onClick={() => freeSpace(true)} disabled={!!busy}>
+              Delete {mb(space.leftovers.bytes)} of leftovers, then save
+            </button>
           ) : (
             <button type="button" className="btn" onClick={flush}>
               Try again
             </button>
           )}
+          {unsaved > 0 &&
+            !signedOut &&
+            (discarding ? (
+              <button type="button" className="btn" onClick={discardWaiting} disabled={!!busy}>
+                Sure? Deletes them and their uploads for good
+              </button>
+            ) : (
+              <button type="button" className="btn btn-ghost" onClick={() => setDiscarding(true)} disabled={!!busy}>
+                Throw them away
+              </button>
+            ))}
         </div>
       )}
 
