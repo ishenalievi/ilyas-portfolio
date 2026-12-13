@@ -9,10 +9,10 @@
 
 import "server-only";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { BlobNotFoundError, BlobPreconditionFailedError, del, get, head, put } from "@vercel/blob";
+import { BlobNotFoundError, BlobPreconditionFailedError, del, get, head, list, put } from "@vercel/blob";
 import { applyOps, cleanUniverse, emptyUniverse, isFilePath, type Op, type Universe } from "./model";
 
 export type Storage = "blob" | "local" | "none";
@@ -58,6 +58,14 @@ async function readIndex(forSaving = false): Promise<{ universe: Universe; etag?
   }
 }
 
+/** The store said no because it's over its size limit (Vercel's free plan: 1 GB). */
+export class StoreFullError extends Error {
+  constructor() {
+    super("The store is full");
+  }
+}
+const isFull = (e: unknown) => e instanceof Error && /quota exceeded|storage quota/i.test(e.message);
+
 async function writeIndex(u: Universe, etag?: string) {
   const body = JSON.stringify(u);
   if (storage === "blob") {
@@ -90,6 +98,7 @@ export async function changeUniverse(ops: Op[]) {
     } catch (e) {
       // someone saved in between: start again from their version
       if (e instanceof BlobPreconditionFailedError && attempt < 3) continue;
+      if (isFull(e)) throw new StoreFullError();
       throw e;
     }
     if (next.orphans.length) await removeFiles(next.orphans).catch(() => {});
@@ -114,6 +123,76 @@ async function removeFiles(paths: string[]) {
   if (!ok.length) return;
   if (storage === "blob") return del(ok);
   await Promise.all(ok.flatMap((p) => [rm(local(p), { force: true }), rm(`${local(p)}.type`, { force: true })]));
+}
+
+// ---------- room in the store ----------
+
+type StoredFile = { pathname: string; size: number; uploadedAt: Date };
+
+async function listFiles(): Promise<StoredFile[]> {
+  if (storage === "blob") {
+    const out: StoredFile[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await list({ prefix: "universe/files/", limit: 1000, cursor });
+      out.push(...page.blobs.map((b) => ({ pathname: b.pathname, size: b.size, uploadedAt: new Date(b.uploadedAt) })));
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+    return out;
+  }
+  const dir = local("universe/files");
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const out: StoredFile[] = [];
+  for (const name of names) {
+    if (name.endsWith(".type")) continue;
+    const s = await stat(path.join(dir, name)).catch(() => null);
+    if (s) out.push({ pathname: `universe/files/${name}`, size: s.size, uploadedAt: s.mtime });
+  }
+  return out;
+}
+
+// Files this young are left alone: they may be mid-import in another tab, about to be saved.
+const FRESH_MS = 15 * 60 * 1000;
+
+export type SpaceReport = {
+  used: number;
+  files: number;
+  leftovers: { files: number; bytes: number };
+  biggest: { id: string; title: string; kind: string; bytes: number }[];
+  freed?: number;
+};
+
+/**
+ * How full the store is, and which files nothing uses: uploads whose save never went through
+ * (a failed import leaves its pictures and clips behind). `keep` are files the page still
+ * means to save (changes waiting on that device); `drop` are uploads it threw away, cleared
+ * however recent. With `free`, those leftovers are deleted.
+ */
+export async function checkSpace(keep: string[], free: boolean, drop: string[] = []): Promise<SpaceReport> {
+  const [{ universe }, files] = await Promise.all([readIndex(), listFiles()]);
+  const used = new Set([...keep.filter(isFilePath), ...universe.items.flatMap((i) => [i.file, i.thumb]).filter((f): f is string => !!f)]);
+  const now = Date.now();
+  // files the page says it gave up on (a thrown-away import) go however new they are
+  const dropped = new Set(drop);
+  const leftovers = files.filter((f) => !used.has(f.pathname) && (dropped.has(f.pathname) || now - f.uploadedAt.getTime() > FRESH_MS));
+  const size = new Map(files.map((f) => [f.pathname, f.size]));
+  const biggest = universe.items
+    .map((i) => ({ id: i.id, title: i.title, kind: i.kind, bytes: (i.file ? size.get(i.file) ?? 0 : 0) + (i.thumb && i.thumb !== i.file ? size.get(i.thumb) ?? 0 : 0) }))
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 8);
+  const report: SpaceReport = {
+    used: files.reduce((n, f) => n + f.size, 0),
+    files: files.length,
+    leftovers: { files: leftovers.length, bytes: leftovers.reduce((n, f) => n + f.size, 0) },
+    biggest,
+  };
+  if (free && leftovers.length) {
+    for (let i = 0; i < leftovers.length; i += 100) await removeFiles(leftovers.slice(i, i + 100).map((f) => f.pathname));
+    report.freed = report.leftovers.bytes;
+    report.used -= report.leftovers.bytes;
+    report.files -= leftovers.length;
+  }
+  return report;
 }
 
 /** Opens a stored file for the page, honouring Range requests so clips can be scrubbed (Safari needs it). */
