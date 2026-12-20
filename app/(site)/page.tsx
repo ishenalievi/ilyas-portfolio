@@ -1,9 +1,8 @@
 import Image from "next/image";
 import { getHome, getLoves, getPosts, getProjects, getResume, getSite } from "@/lib/content";
-import { Lift, Tape, Torn } from "@/components/collage";
+import { Lift, Torn } from "@/components/collage";
 import { Clipping, HazardSlot, Ledger, Loves, SectionHead, Sheet } from "@/components/blocks";
 import { ContentWall } from "@/components/ContentWall";
-import { Menacing } from "@/components/Menacing";
 import { TLink } from "@/components/transitions/TLink";
 import { LoopVideo } from "@/components/LoopVideo";
 import { NowPlaying } from "@/components/NowPlaying";
@@ -43,7 +42,6 @@ export default async function Home() {
           </div>
 
           <div className="hero-board">
-            <Menacing className="gogo" />
             {home.clippings.slice(0, 6).map((c, i) => (
               <div key={c.src} className={`hb hb-${i + 1}`}>
                 <Lift>
@@ -51,8 +49,6 @@ export default async function Home() {
                     {c.video ? <LoopVideo src={c.video} poster={c} /> : <Image src={c.src} alt={c.alt} width={c.w} height={c.h} loading={i < 2 ? "eager" : undefined} sizes="(max-width: 800px) 45vw, 24vw" />}
                   </Torn>
                 </Lift>
-                {/* the tape rides on its clipping, so it drifts and drops in with it */}
-                {i < 2 && <Tape className={`hb-tape${i + 1}`} />}
               </div>
             ))}
             {/* the headshot, cut out like a sticker, in front of the clippings */}
