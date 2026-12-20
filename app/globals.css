@@ -294,11 +294,8 @@ h1, h2, h3 { text-wrap: balance; }
 /* a sixth clip across the top right, pinned over the poster below it */
 .hb-6 { right: 0; top: 1%; width: 44%; transform: rotate(4deg); z-index: 2; }
 /* cursor drift (components/motion): --px/--py run -1..1 on the board, --d is each layer's depth */
-.hb-img, .hb-portrait img, .hero-board .tape { translate: calc(var(--px, 0) * var(--d, 0) * 1cqw) calc(var(--py, 0) * var(--d, 0) * 1cqw); }
+.hb-img, .hb-portrait img { translate: calc(var(--px, 0) * var(--d, 0) * 1cqw) calc(var(--py, 0) * var(--d, 0) * 1cqw); }
 .hb-1 { --d: -1.2; } .hb-2 { --d: 1; } .hb-3 { --d: -0.7; } .hb-4 { --d: 0.5; } .hb-5 { --d: 0.8; } .hb-6 { --d: 1.3; } .hb-portrait { --d: 1.8; }
-/* each tape sits inside its clipping and shares its depth; angles add to the clipping's own tilt */
-.hb-tape1 { left: 18%; top: -0.7rem; transform: rotate(-24deg); }
-.hb-tape2 { right: 22%; top: -0.8rem; transform: rotate(8deg); }
 .hb-portrait {
   position: absolute; right: 4%; bottom: -2%; width: 82%; z-index: 3;
   /* white die-cut edge that follows the cut-out, then a hard shadow */
@@ -306,7 +303,6 @@ h1, h2, h3 { text-wrap: balance; }
           drop-shadow(0.9cqw 1.1cqw 0 var(--shade));
 }
 .hb-portrait img { width: 100%; height: auto; display: block; }
-.gogo { position: absolute; left: 45%; top: -3%; z-index: 4; font-size: 8.5cqw; pointer-events: none; }
 /* "now spinning": a torn label from Spotify, stuck under the headshot (components/NowPlaying.tsx) */
 .np-wrap { position: absolute; right: 3%; bottom: -9%; width: min(58%, 24rem); z-index: 5; transform: rotate(-2.5deg); filter: drop-shadow(0.25rem 0.3rem 0 var(--shade)); }
 .np-tape { right: 12%; top: -0.7rem; width: 4.5rem; height: 1.3rem; transform: rotate(8deg); }
@@ -336,10 +332,6 @@ h1, h2, h3 { text-wrap: balance; }
 }
 /* phones: hangs just under the board, below Danza's corner */
 @media (max-width: 800px) { .np-wrap { right: -5%; bottom: auto; top: calc(100% + 0.5rem); width: min(92%, 22rem); } .hero-board:has(.np-wrap) { margin-bottom: 6.5rem; } }
-@media (prefers-reduced-motion: no-preference) {
-  .gogo { animation: wob 3.2s ease-in-out infinite; }
-  @keyframes wob { 50% { translate: 0 -6px; } }
-}
 
 /* ---------- intro (frame 2) ---------- */
 /* the work sits close under the intro so nobody has to hunt for it */

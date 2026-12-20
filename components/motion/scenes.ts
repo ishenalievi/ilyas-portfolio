@@ -96,20 +96,15 @@ export function page(main: HTMLElement) {
     const name = $(".hero .ransom > span");
     const heroLines = $(".hero-tag, .hero-actions");
     const clippings = $(".hero-board .hb");
-    const tapes = $(".hero-board .tape");
     const portrait = $(".hb-portrait");
-    const extras = $(".hero-board .gogo");
     if (hero) {
       usesVars(name, ["scale"]);
       usesVars([...heroLines, ...clippings, ...portrait], ["translate"]);
-      usesVars(extras, ["scale"]);
       // the name only gets a stamp (scale), so it is readable from the first frame
       gsap.set(name, { "--ms": 1.18 });
       gsap.set(heroLines, { opacity: 0, "--my": "1rem" });
       gsap.set(clippings, { opacity: 0, "--my": "-3rem" });
       gsap.set(portrait, { opacity: 0, "--my": "2.5rem" });
-      gsap.set([...tapes, ...extras], { opacity: 0 });
-      gsap.set(extras, { "--ms": 0.6 });
     }
 
     // --- headings split into words (see SplitWords)
@@ -137,9 +132,7 @@ export function page(main: HTMLElement) {
         tl.to($(".hero .ransom > span"), { "--ms": 1, duration: 0.5, ease: pop, stagger: 0.1 })
           .to($(".hero-tag, .hero-actions"), { opacity: 1, "--my": "0rem", duration: 0.6, stagger: 0.08 }, 0.15)
           .to($(".hero-board .hb"), { opacity: 1, "--my": "0rem", duration: 0.7, stagger: 0.09 }, 0.05)
-          .to($(".hb-portrait"), { opacity: 1, "--my": "0rem", duration: 0.8 }, 0.3)
-          .to($(".hero-board .tape"), { opacity: 1, duration: 0.25, stagger: 0.08 }, 0.55)
-          .to($(".hero-board .gogo"), { opacity: 1, "--ms": 1, duration: 0.45, ease: pop, stagger: 0.1 }, 0.7);
+          .to($(".hb-portrait"), { opacity: 1, "--my": "0rem", duration: 0.8 }, 0.3);
         undo.push(parallax(hero));
       }
 
