@@ -291,9 +291,11 @@ h1, h2, h3 { text-wrap: balance; }
 .hb-5 { right: 2%; top: 40%; width: 25%; transform: rotate(-5deg); z-index: 1; }
 .hb-3 { left: -5%; top: 42%; width: 36%; transform: rotate(5deg); z-index: 1; }
 .hb-4 { left: 3%; top: 64%; width: 46%; transform: rotate(-3deg); z-index: 2; }
+/* a sixth clip tucked right behind the head, peeking out between the poster and the shoulder */
+.hb-6 { left: 38%; top: 15%; width: 46%; transform: rotate(4deg); z-index: 2; }
 /* cursor drift (components/motion): --px/--py run -1..1 on the board, --d is each layer's depth */
 .hb-img, .hb-portrait img, .hero-board .tape { translate: calc(var(--px, 0) * var(--d, 0) * 1cqw) calc(var(--py, 0) * var(--d, 0) * 1cqw); }
-.hb-1 { --d: -1.2; } .hb-2 { --d: 1; } .hb-3 { --d: -0.7; } .hb-4 { --d: 0.5; } .hb-5 { --d: 0.8; } .hb-portrait { --d: 1.8; }
+.hb-1 { --d: -1.2; } .hb-2 { --d: 1; } .hb-3 { --d: -0.7; } .hb-4 { --d: 0.5; } .hb-5 { --d: 0.8; } .hb-6 { --d: 1.3; } .hb-portrait { --d: 1.8; }
 /* each tape sits inside its clipping and shares its depth; angles add to the clipping's own tilt */
 .hb-tape1 { left: 18%; top: -0.7rem; transform: rotate(-24deg); }
 .hb-tape2 { right: 22%; top: -0.8rem; transform: rotate(8deg); }
