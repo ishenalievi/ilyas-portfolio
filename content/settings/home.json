@@ -1,5 +1,5 @@
 {
-  "heroEyebrow": "Hello! My name is",
+  "heroEyebrow": "",
   "primaryButton": "Recent Projects",
   "portrait": "/images/portrait.png",
   "clippings": [
@@ -44,13 +44,13 @@
     "title": "Some of my favorite projects recently"
   },
   "wall": {
-    "title": "Projects I've been working on",
-    "sub": "A selection from Instagram and YouTube."
+    "title": "Recent Projects",
+    "sub": ""
   },
   "wallButton": "See everything →",
   "loves": {
     "title": "What makes Ilyas... Ilyas",
-    "sub": "Shows, sports, books, and hobbies I like enough to spend money on"
+    "sub": "A little about who I am."
   },
   "lovesCount": 5,
   "lovesButton": "All nine →",
