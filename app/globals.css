@@ -283,17 +283,19 @@ h1, h2, h3 { text-wrap: balance; }
 @media (min-width: 801px) { .hero-board { margin-left: -12%; } }
 .hb { position: absolute; }
 .hb-img img, .hb-img video { width: 100%; }
-/* the clippings frame the headshot: a wide still across the top, a poster behind the head and another
-   down its right side, then two wide stills stepping down the left, the lower one pinned over the one above.
+/* the clippings frame the headshot: wide stills across the top left and top right, two posters stepping down
+   the right side (the lower one behind the shoulder), then two wide stills stepping down the left, the lower one pinned over the one above.
    Everything on the right stays inside the board, so nothing reaches the stickers on the screen edge. */
 .hb-1 { left: -3%; top: 5%; width: 56%; transform: rotate(-4deg); z-index: 2; }
-.hb-2 { right: 1%; top: 0; width: 29%; transform: rotate(6deg); z-index: 1; }
-.hb-5 { right: 2%; top: 40%; width: 25%; transform: rotate(-5deg); z-index: 1; }
+.hb-2 { right: 1%; top: 19%; width: 29%; transform: rotate(6deg); z-index: 1; }
+.hb-5 { right: 2%; top: 55%; width: 25%; transform: rotate(-5deg); z-index: 1; }
 .hb-3 { left: -5%; top: 42%; width: 36%; transform: rotate(5deg); z-index: 1; }
 .hb-4 { left: 3%; top: 64%; width: 46%; transform: rotate(-3deg); z-index: 2; }
+/* a sixth clip across the top right, pinned over the poster below it */
+.hb-6 { right: 0; top: 1%; width: 44%; transform: rotate(4deg); z-index: 2; }
 /* cursor drift (components/motion): --px/--py run -1..1 on the board, --d is each layer's depth */
 .hb-img, .hb-portrait img, .hero-board .tape { translate: calc(var(--px, 0) * var(--d, 0) * 1cqw) calc(var(--py, 0) * var(--d, 0) * 1cqw); }
-.hb-1 { --d: -1.2; } .hb-2 { --d: 1; } .hb-3 { --d: -0.7; } .hb-4 { --d: 0.5; } .hb-5 { --d: 0.8; } .hb-portrait { --d: 1.8; }
+.hb-1 { --d: -1.2; } .hb-2 { --d: 1; } .hb-3 { --d: -0.7; } .hb-4 { --d: 0.5; } .hb-5 { --d: 0.8; } .hb-6 { --d: 1.3; } .hb-portrait { --d: 1.8; }
 /* each tape sits inside its clipping and shares its depth; angles add to the clipping's own tilt */
 .hb-tape1 { left: 18%; top: -0.7rem; transform: rotate(-24deg); }
 .hb-tape2 { right: 22%; top: -0.8rem; transform: rotate(8deg); }
