@@ -189,8 +189,14 @@ export function Ledger({ rows, detailed = false, linkedinUrl, limit }: { rows: R
   const groups = groupByOrg(rows).slice(0, limit);
   return (
     <div className="ledger">
+      {/* the site icon: II. on torn off-white paper, amber tape, hard shadow */}
       <div className="crest" aria-hidden="true">
-        II
+        <Tape className="crest-tape" />
+        <Lift>
+          <Torn as="span" className="crest-paper paper-2" seed="crest" amp={4}>
+            II.
+          </Torn>
+        </Lift>
       </div>
       <ol className={`ledger-rows ${detailed ? "detailed" : ""}`}>
         {groups.map((g) => {
