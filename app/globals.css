@@ -450,7 +450,9 @@ h1, h2, h3 { text-wrap: balance; }
 
 /* ---------- ledger (frame 6) ---------- */
 .ledger { display: grid; gap: 2rem; justify-items: start; position: relative; }
-.crest { position: absolute; right: 0; top: -6rem; width: 5rem; height: 6rem; border: 3px solid var(--ink); border-radius: 0 0 50% 50%; display: grid; place-items: center; font: 400 2rem var(--f-serif); }
+.crest { position: absolute; right: 0; top: -6rem; width: 6rem; display: grid; place-items: center; transform: rotate(-3deg); }
+.crest-paper { display: block; font: italic 400 2.6rem/1 var(--f-serif); padding: 0.45em 0.5em 0.35em; color: var(--ink); }
+.crest .crest-tape { top: -0.55rem; left: 50%; width: 3.6rem; height: 1.1rem; translate: -50% 0; rotate: 4deg; background: var(--a3); }
 @media (max-width: 600px) { .crest { display: none; } }
 .ledger-rows { width: 100%; list-style: none; padding: 0; margin: 0; }
 .ledger-rows > li { --yr-w: 11rem; display: grid; grid-template-columns: var(--yr-w) minmax(0, 1.3fr) minmax(0, 1fr); gap: 0.4rem 2rem; padding-block: 1.1rem; border-top: 2px solid var(--ink); align-items: baseline; }
